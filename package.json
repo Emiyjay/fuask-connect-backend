@@ -6,21 +6,18 @@
   "scripts": {
     "test": "node --test",
     "start": "node server.js",
-    "dev": "nodemon server.js"
+    "dev": "node --watch server.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@react-navigation/native": "^7.3.13",
-    "@react-navigation/native-stack": "^7.18.5",
     "axios": "^1.18.1",
     "bcryptjs": "^3.0.3",
-    "cloudinary": "^1.41.3",
+    "cloudinary": "^2.11.0",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
-    "expo-secure-store": "^57.0.1",
     "express": "^5.2.1",
     "express-mongo-sanitize": "^2.2.0",
     "express-rate-limit": "^8.5.2",
@@ -29,13 +26,7 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.7.4",
     "multer": "^2.2.0",
-    "multer-storage-cloudinary": "^4.0.0",
-    "nodemailer": "^9.0.3",
-    "react-native-safe-area-context": "^5.8.0",
-    "react-native-screens": "^4.26.2",
+    "nodemailer": "^10.6.6",
     "resend": "^6.18.0"
-  },
-  "devDependencies": {
-    "nodemon": "^3.1.14"
   }
 }
