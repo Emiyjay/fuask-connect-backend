@@ -1,4 +1,5 @@
 const express = require('express')
+const crypto = require('crypto')
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
 const rateLimit = require('express-rate-limit')
@@ -21,7 +22,20 @@ const authLimiter = rateLimit({
 })
 
 function generateOTP() {
-  return Math.floor(100000 + Math.random() * 900000).toString()
+  return crypto.randomInt(100000, 1000000).toString()
+}
+
+async function issueOTP(user) {
+  const otp = generateOTP()
+  const otpHash = await bcrypt.hash(otp, 10)
+  const expiry = new Date(Date.now() + 10 * 60 * 1000)
+
+  // Send first so a failed email request does not overwrite a still-valid code.
+  await sendOTPEmail(user.email, otp, user.displayName)
+
+  user.verificationOTP = otpHash
+  user.verificationOTPExpiry = expiry
+  await user.save()
 }
 
 function generateToken(user) {
@@ -38,6 +52,7 @@ router.post('/register/student', authLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Email, password, and display name are required' })
     }
 
+    const normalizedEmail = String(email).trim().toLowerCase()
     const passwordCheck = validatePassword(password)
     if (!passwordCheck.valid) {
       return res.status(400).json({ success: false, error: passwordCheck.error })
@@ -48,22 +63,47 @@ router.post('/register/student', authLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: matricResult.error })
     }
 
-    const existingMatric = await User.findOne({ matricNumber: matricResult.matricNumber })
-    if (existingMatric) {
-      return res.status(409).json({ success: false, error: 'This matric number is already registered' })
-    }
-    const existingEmail = await User.findOne({ email: email.toLowerCase() })
-    if (existingEmail) {
-      return res.status(409).json({ success: false, error: 'This email is already registered' })
+    const [existingMatric, existingEmail] = await Promise.all([
+      User.findOne({ matricNumber: matricResult.matricNumber }).select('+passwordHash'),
+      User.findOne({ email: normalizedEmail }).select('+passwordHash')
+    ])
+
+    if (existingMatric || existingEmail) {
+      const sameAccount = existingMatric && existingEmail &&
+        existingMatric._id.equals(existingEmail._id) &&
+        existingMatric.role === 'student' &&
+        existingMatric.matricNumber === matricResult.matricNumber &&
+        existingMatric.email === normalizedEmail
+
+      if (sameAccount && !existingMatric.isVerified) {
+        const passwordMatches = await bcrypt.compare(password, existingMatric.passwordHash)
+        if (!passwordMatches) {
+          return res.status(409).json({
+            success: false,
+            error: 'An unverified account already exists with these details. Use the original password or contact support.'
+          })
+        }
+
+        await issueOTP(existingMatric)
+        return res.status(200).json({
+          success: true,
+          message: 'Your unverified account was found. A fresh verification code has been sent to your email.',
+          data: { email: existingMatric.email, isVerified: false }
+        })
+      }
+
+      return res.status(409).json({
+        success: false,
+        error: existingMatric?.isVerified || existingEmail?.isVerified
+          ? 'This matric number or email is already registered'
+          : 'These registration details are already in use. Use the email linked to the existing account or contact support.'
+      })
     }
 
     const passwordHash = await bcrypt.hash(password, 12)
-    const otp = generateOTP()
-    const otpHash = await bcrypt.hash(otp, 10)
-
     const user = await User.create({
       matricNumber: matricResult.matricNumber,
-      email: email.toLowerCase(),
+      email: normalizedEmail,
       passwordHash,
       displayName,
       department: matricResult.department,
@@ -72,12 +112,10 @@ router.post('/register/student', authLimiter, async (req, res) => {
       deptCode: matricResult.deptCode,
       enrollmentYear: matricResult.enrollmentYear,
       programDuration: matricResult.programDuration,
-      role: 'student',
-      verificationOTP: otpHash,
-      verificationOTPExpiry: new Date(Date.now() + 10 * 60 * 1000)
+      role: 'student'
     })
 
-    await sendOTPEmail(user.email, otp, user.displayName)
+    await issueOTP(user)
 
     res.status(201).json({
       success: true,
@@ -93,19 +131,26 @@ router.post('/register/student', authLimiter, async (req, res) => {
       }
     })
   } catch (error) {
-    console.error(error)
-    res.status(500).json({ success: false, error: 'Registration failed' })
+    console.error('Student registration failed:', error.message || error)
+    if (error.code === 11000) {
+      return res.status(409).json({ success: false, error: 'This matric number or email is already registered' })
+    }
+    res.status(500).json({
+      success: false,
+      error: 'Registration could not be completed. If your account was created, use Resend OTP instead of registering again.'
+    })
   }
 })
 
 router.post('/register/staff', authLimiter, async (req, res) => {
   try {
-    const { phoneNumber, email, password, displayName, deptCode, facultyCode, department, faculty } = req.body
+    const { phoneNumber, email, password, displayName, deptCode, facultyCode } = req.body
 
     if (!email || !password || !displayName || !phoneNumber) {
       return res.status(400).json({ success: false, error: 'Phone number, email, password, and display name are required' })
     }
 
+    const normalizedEmail = String(email).trim().toLowerCase()
     const passwordCheck = validatePassword(password)
     if (!passwordCheck.valid) {
       return res.status(400).json({ success: false, error: passwordCheck.error })
@@ -129,34 +174,51 @@ router.post('/register/staff', authLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Department and faculty codes do not match' })
     }
 
-    const existingPhone = await User.findOne({ phoneNumber: phoneResult.phoneNumber })
-    if (existingPhone) {
-      return res.status(409).json({ success: false, error: 'This phone number is already registered' })
-    }
-    const existingEmail = await User.findOne({ email: email.toLowerCase() })
-    if (existingEmail) {
-      return res.status(409).json({ success: false, error: 'This email is already registered' })
+    const [existingPhone, existingEmail] = await Promise.all([
+      User.findOne({ phoneNumber: phoneResult.phoneNumber }).select('+passwordHash'),
+      User.findOne({ email: normalizedEmail }).select('+passwordHash')
+    ])
+
+    if (existingPhone || existingEmail) {
+      const sameAccount = existingPhone && existingEmail &&
+        existingPhone._id.equals(existingEmail._id) &&
+        existingPhone.role !== 'student' &&
+        existingPhone.phoneNumber === phoneResult.phoneNumber &&
+        existingPhone.email === normalizedEmail
+
+      if (sameAccount && !existingPhone.isVerified) {
+        const passwordMatches = await bcrypt.compare(password, existingPhone.passwordHash)
+        if (!passwordMatches) {
+          return res.status(409).json({ success: false, error: 'An unverified account already exists. Use the original password or contact support.' })
+        }
+        await issueOTP(existingPhone)
+        return res.status(200).json({
+          success: true,
+          message: 'Your unverified account was found. A fresh verification code has been sent to your email.',
+          data: { email: existingPhone.email, isVerified: false }
+        })
+      }
+
+      return res.status(409).json({
+        success: false,
+        error: 'This phone number or email is already registered'
+      })
     }
 
     const passwordHash = await bcrypt.hash(password, 12)
-    const otp = generateOTP()
-    const otpHash = await bcrypt.hash(otp, 10)
-
     const user = await User.create({
       phoneNumber: phoneResult.phoneNumber,
-      email: email.toLowerCase(),
+      email: normalizedEmail,
       passwordHash,
       displayName,
       department: canonicalDepartment.department,
       faculty: canonicalDepartment.faculty,
       facultyCode: canonicalDepartment.facultyCode,
       deptCode: canonicalDepartment.deptCode,
-      role: 'lecturer',
-      verificationOTP: otpHash,
-      verificationOTPExpiry: new Date(Date.now() + 10 * 60 * 1000)
+      role: 'lecturer'
     })
 
-    await sendOTPEmail(user.email, otp, user.displayName)
+    await issueOTP(user)
 
     res.status(201).json({
       success: true,
@@ -171,8 +233,14 @@ router.post('/register/staff', authLimiter, async (req, res) => {
       }
     })
   } catch (error) {
-    console.error(error)
-    res.status(500).json({ success: false, error: 'Registration failed' })
+    console.error('Staff registration failed:', error.message || error)
+    if (error.code === 11000) {
+      return res.status(409).json({ success: false, error: 'This phone number or email is already registered' })
+    }
+    res.status(500).json({
+      success: false,
+      error: 'Registration could not be completed. If your account was created, use Resend OTP instead of registering again.'
+    })
   }
 })
 
@@ -237,7 +305,7 @@ router.post('/resend-otp', authLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Email is required' })
     }
 
-    const user = await User.findOne({ email: email.toLowerCase() })
+    const user = await User.findOne({ email: String(email).trim().toLowerCase() })
     if (!user) {
       return res.status(404).json({ success: false, error: 'No account found with this email' })
     }
@@ -245,17 +313,11 @@ router.post('/resend-otp', authLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Account already verified' })
     }
 
-    const otp = generateOTP()
-    user.verificationOTP = await bcrypt.hash(otp, 10)
-    user.verificationOTPExpiry = new Date(Date.now() + 10 * 60 * 1000)
-    await user.save()
-
-    await sendOTPEmail(user.email, otp, user.displayName)
-
+    await issueOTP(user)
     res.status(200).json({ success: true, message: 'A new OTP has been sent to your email' })
   } catch (error) {
-    console.error(error)
-    res.status(500).json({ success: false, error: 'Failed to resend OTP' })
+    console.error('Resend OTP failed:', error.message || error)
+    res.status(500).json({ success: false, error: 'Could not send a verification code. Please try again later.' })
   }
 })
 
@@ -344,18 +406,14 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Email is required' })
     }
 
-    const user = await User.findOne({ email: email.toLowerCase() })
+    const user = await User.findOne({ email: String(email).trim().toLowerCase() })
     if (user) {
-      const otp = generateOTP()
-      user.verificationOTP = await bcrypt.hash(otp, 10)
-      user.verificationOTPExpiry = new Date(Date.now() + 10 * 60 * 1000)
-      await user.save()
-      await sendOTPEmail(user.email, otp, user.displayName)
+      await issueOTP(user)
     }
 
     res.status(200).json({ success: true, message: 'If that email is registered, a reset code has been sent.' })
   } catch (error) {
-    console.error(error)
+    console.error('Forgot password request failed:', error.message || error)
     res.status(500).json({ success: false, error: 'Failed to process request' })
   }
 })

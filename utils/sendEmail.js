@@ -1,3 +1,4 @@
+
 const nodemailer = require('nodemailer')
 
 let transporter
@@ -13,15 +14,22 @@ function escapeHtml(value) {
 }
 
 function getTransporter() {
-  if (process.env.EMAIL_PROVIDER && process.env.EMAIL_PROVIDER !== 'smtp') {
-    throw new Error('Unsupported email provider. Configure EMAIL_PROVIDER=smtp')
+  if (
+    process.env.EMAIL_PROVIDER &&
+    process.env.EMAIL_PROVIDER !== 'smtp'
+  ) {
+    throw new Error(
+      'Unsupported email provider. Configure EMAIL_PROVIDER=smtp'
+    )
   }
 
   const user = process.env.EMAIL_USER
   const pass = process.env.EMAIL_PASS
 
   if (!user || !pass) {
-    throw new Error('Gmail SMTP is not configured. Check EMAIL_USER and EMAIL_PASS.')
+    throw new Error(
+      'Gmail SMTP is not configured. Check EMAIL_USER and EMAIL_PASS.'
+    )
   }
 
   if (!transporter) {
@@ -33,7 +41,10 @@ function getTransporter() {
       secure: process.env.EMAIL_SECURE
         ? process.env.EMAIL_SECURE === 'true'
         : port === 465,
-      auth: { user, pass },
+      auth: {
+        user,
+        pass
+      },
       connectionTimeout: 15000,
       greetingTimeout: 10000,
       socketTimeout: 20000
@@ -55,7 +66,9 @@ async function sendOTPEmail(toEmail, otp, displayName) {
       from: process.env.EMAIL_FROM || `FUASK Connect <${user}>`,
       to: toEmail,
       subject: 'Verify your FUASK Connect account',
+
       text: `Hi ${displayName || 'Student'}, your FUASK Connect verification code is ${otp}. It expires in 10 minutes.`,
+
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 480px; margin: auto; padding: 24px;">
           <h2>Hi ${safeName},</h2>
