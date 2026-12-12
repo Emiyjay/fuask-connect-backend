@@ -1,8 +1,3 @@
-
-const nodemailer = require('nodemailer')
-
-let transporter
-
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, char => ({
     '&': '&amp;',
@@ -13,81 +8,78 @@ function escapeHtml(value) {
   })[char])
 }
 
-function getTransporter() {
-  if (
-    process.env.EMAIL_PROVIDER &&
-    process.env.EMAIL_PROVIDER !== 'smtp'
-  ) {
-    throw new Error(
-      'Unsupported email provider. Configure EMAIL_PROVIDER=smtp'
-    )
-  }
-
-  const user = process.env.EMAIL_USER
-  const pass = process.env.EMAIL_PASS
-
-  if (!user || !pass) {
-    throw new Error(
-      'Gmail SMTP is not configured. Check EMAIL_USER and EMAIL_PASS.'
-    )
-  }
-
-  if (!transporter) {
-    const port = Number(process.env.EMAIL_PORT || 465)
-
-    transporter = nodemailer.createTransport({
-      host: process.env.EMAIL_HOST || 'smtp.gmail.com',
-      port,
-      secure: process.env.EMAIL_SECURE
-        ? process.env.EMAIL_SECURE === 'true'
-        : port === 465,
-      auth: {
-        user,
-        pass
-      },
-      connectionTimeout: 15000,
-      greetingTimeout: 10000,
-      socketTimeout: 20000
-    })
-  }
-
-  return transporter
-}
-
 async function sendOTPEmail(toEmail, otp, displayName) {
-  const mailer = getTransporter()
-  const user = process.env.EMAIL_USER
+  const apiKey = process.env.RESEND_API_KEY
+  const from = process.env.EMAIL_FROM
+
+  if (!apiKey) {
+    throw new Error('Resend is not configured: RESEND_API_KEY is missing.')
+  }
+
+  if (!from) {
+    throw new Error('Email sender is not configured: EMAIL_FROM is missing.')
+  }
+
+  if (!toEmail || !otp) {
+    throw new Error('Recipient email and OTP are required.')
+  }
 
   const safeName = escapeHtml(displayName || 'Student')
   const safeOtp = escapeHtml(otp)
 
-  try {
-    const info = await mailer.sendMail({
-      from: process.env.EMAIL_FROM || `FUASK Connect <${user}>`,
-      to: toEmail,
-      subject: 'Verify your FUASK Connect account',
-
-      text: `Hi ${displayName || 'Student'}, your FUASK Connect verification code is ${otp}. It expires in 10 minutes.`,
-
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 480px; margin: auto; padding: 24px;">
-          <h2>Hi ${safeName},</h2>
-          <p>Your FUASK Connect verification code is:</p>
-          <h1 style="letter-spacing: 4px;">${safeOtp}</h1>
-          <p>This code expires in 10 minutes. If you did not request it, please ignore this email.</p>
-          <p>FUASK Connect</p>
+  const emailPayload = {
+    from,
+    to: [toEmail],
+    subject: 'Verify your FUASK Connect account',
+    text: `Hi ${displayName || 'Student'}, your FUASK Connect verification code is ${otp}. It expires in 10 minutes.`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 480px; margin: auto; padding: 24px; color: #172033;">
+        <h2>Hi ${safeName},</h2>
+        <p>Your FUASK Connect verification code is:</p>
+        <div style="background: #f3f5f8; padding: 20px; text-align: center; border-radius: 8px;">
+          <h1 style="letter-spacing: 6px; margin: 0; color: #172033;">${safeOtp}</h1>
         </div>
-      `
+        <p>This code expires in 10 minutes.</p>
+        <p>If you did not request this code, please ignore this email.</p>
+        <p style="margin-top: 28px;">FUASK Connect</p>
+        <p style="font-size: 12px; color: #667085;">
+          Federal University of Applied Sciences, Kachia
+        </p>
+      </div>
+    `
+  }
+
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(emailPayload)
     })
 
-    console.info('OTP email accepted by Gmail SMTP', {
-      messageId: info.messageId || null
+    const result = await response.json().catch(() => ({}))
+
+    if (!response.ok) {
+      console.error('Resend email API rejected the request', {
+        status: response.status,
+        error: result.message || result.name || 'Unknown Resend API error'
+      })
+
+      throw new Error(
+        result.message || `Resend API request failed with status ${response.status}`
+      )
+    }
+
+    console.info('OTP email accepted by Resend', {
+      messageId: result.id || null
     })
 
-    return info
+    return result
   } catch (error) {
     console.error('OTP email delivery failed', {
-      error: error.message || error.name || 'Unknown SMTP error'
+      error: error.message || 'Unknown email delivery error'
     })
 
     throw new Error('OTP email delivery failed')
