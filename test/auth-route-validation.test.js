@@ -5,8 +5,13 @@ const http = require('node:http')
 
 const authRoutes = require('../routes/auth')
 
+// Each request gets a distinct test IP so the module-level auth limiter does not
+// make unrelated validation cases depend on execution order.
+let requestIpCounter = 1
+
 async function request(method, path, body) {
   const app = express()
+  app.set('trust proxy', 1)
   app.use(express.json())
   app.use('/api/auth', authRoutes)
   const server = http.createServer(app)
@@ -19,7 +24,10 @@ async function request(method, path, body) {
   try {
     const response = await fetch(`http://127.0.0.1:${server.address().port}/api/auth${path}`, {
       method,
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        'x-forwarded-for': `198.51.100.${requestIpCounter++}`
+      },
       body: JSON.stringify(body)
     })
     return { status: response.status, body: await response.json() }
