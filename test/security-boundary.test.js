@@ -50,39 +50,43 @@ test('department and faculty pair must match canonically', () => {
   assert.equal(isValidDepartmentFacultyPair('UNKNOWN', 'CPC'), false)
 })
 
-test('student scope fields remain required', () => {
+test('student scope fields remain required', async () => {
   const user = baseUser('student', {
     deptCode: undefined,
     facultyCode: undefined
   })
-  assert.ok(user.validateSync().errors.deptCode)
-  assert.ok(user.validateSync().errors.facultyCode)
+  await assert.rejects(user.validate(), error => {
+    assert.ok(error.errors.deptCode)
+    assert.ok(error.errors.facultyCode)
+    return true
+  })
 })
 
-test('lecturer and HOD require department and faculty scope', () => {
+test('lecturer and HOD require department and faculty scope', async () => {
   for (const role of ['lecturer', 'hod']) {
     const user = baseUser(role, {
       deptCode: undefined,
       facultyCode: undefined
     })
-    const errors = user.validateSync().errors
-    assert.ok(errors.deptCode, role)
-    assert.ok(errors.facultyCode, role)
+    await assert.rejects(user.validate(), error => {
+      assert.ok(error.errors.deptCode, role)
+      assert.ok(error.errors.facultyCode, role)
+      return true
+    })
   }
 })
 
-test('Dean requires faculty scope but not department scope', () => {
+test('Dean requires faculty scope but not department scope', async () => {
   const user = baseUser('dean', {
     department: undefined,
     deptCode: undefined,
     faculty: 'Faculty of Computing and Communication',
     facultyCode: 'CPC'
   })
-  const validationError = user.validateSync()
-  assert.equal(validationError, undefined)
+  await assert.doesNotReject(user.validate())
 })
 
-test('non-scoped staff roles do not require department or faculty scope', () => {
+test('non-scoped staff roles do not require department or faculty scope', async () => {
   for (const role of ['sug', 'dpr', 'super_admin']) {
     const user = baseUser(role, {
       department: undefined,
@@ -90,7 +94,6 @@ test('non-scoped staff roles do not require department or faculty scope', () => 
       facultyCode: undefined,
       deptCode: undefined
     })
-    const validationError = user.validateSync()
-    assert.equal(validationError, undefined, role)
+    await assert.doesNotReject(user.validate(), role)
   }
 })
