@@ -8,6 +8,7 @@ const User = require('../models/User')
 const groupSyncPath = require.resolve('../utils/groupSync')
 const originalFindOne = User.findOne
 
+const previousJwtSecret = process.env.JWT_SECRET
 process.env.JWT_SECRET = 'test-only-jwt-secret'
 require.cache[groupSyncPath] = {
   id: groupSyncPath,
@@ -72,7 +73,8 @@ function makeUser(overrides = {}) {
 
 test.after(() => {
   User.findOne = originalFindOne
-  delete process.env.JWT_SECRET
+  if (previousJwtSecret === undefined) delete process.env.JWT_SECRET
+  else process.env.JWT_SECRET = previousJwtSecret
   delete require.cache[groupSyncPath]
 })
 
