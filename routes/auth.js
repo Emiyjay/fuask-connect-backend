@@ -327,26 +327,26 @@ router.post('/verify', authLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: 'OTP is invalid, expired, or has already been used' })
     }
 
-    Object.assign(user, verifiedUser.toObject ? verifiedUser.toObject() : verifiedUser)
+    const account = verifiedUser
 
-    if (user.role === 'student') {
-      await syncStudentGroups(user)
+    if (account.role === 'student') {
+      await syncStudentGroups(account)
     } else {
-      await syncStaffGroups(user)
+      await syncStaffGroups(account)
     }
 
-    const token = generateToken(user)
+    const token = generateToken(account)
 
     res.status(200).json({
       success: true,
       message: 'Account verified! Welcome to FUASK Connect.',
       token,
       data: {
-        id: user._id,
-        displayName: user.displayName,
-        role: user.role,
-        department: user.department,
-        level: user.level
+        id: account._id,
+        displayName: account.displayName,
+        role: account.role,
+        department: account.department,
+        level: account.level
       }
     })
   } catch (error) {
