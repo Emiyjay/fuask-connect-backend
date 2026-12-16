@@ -25,14 +25,18 @@ app.use(cors({
   }
 }))
 
-const globalLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 100, message: { error: 'Too many requests from this IP' } })
+const globalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests from this IP' }
+})
 app.use(globalLimiter)
-
-const authLimiter = rateLimit({ windowMs: 60 * 1000, max: 10, message: { error: 'Too many auth attempts. Please wait a moment and try again.' } })
 
 connectDB()
 
-app.use('/api/auth', authLimiter, require('./routes/auth'))
+app.use('/api/auth', require('./routes/auth'))
 app.use('/api/admin', require('./routes/admin'))
 app.use('/api/announcements', require('./routes/announcements'))
 app.use('/api/groups', require('./routes/groups'))
