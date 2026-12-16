@@ -383,7 +383,11 @@ router.post('/resend-otp', authLimiter, async (req, res) => {
     })
   } catch (error) {
     console.error('Resend OTP failed:', error.message || error)
-    res.status(500).json({ success: false, error: 'Could not send a verification code. Please try again later.' })
+    // Avoid exposing account existence or mail-provider state through the response.
+    res.status(200).json({
+      success: true,
+      message: 'If an unverified account exists for that email, a new code has been sent.'
+    })
   }
 })
 
