@@ -114,6 +114,30 @@ test.after(() => {
   delete require.cache[groupSyncPath]
 })
 
+test('verification does not disclose whether an email exists or is already verified', async () => {
+  mockUserLookup(null)
+  const unknown = await request('/verify', { email: 'unknown@example.com', otp: '123456' })
+
+  const verifiedUser = makeUser({ isVerified: true })
+  mockUserLookup(verifiedUser)
+  const alreadyVerified = await request('/verify', { email: verifiedUser.email, otp: '123456' })
+
+  assert.equal(unknown.status, 400)
+  assert.deepEqual(alreadyVerified, unknown)
+})
+
+test('resend OTP returns the same response for unknown and already-verified accounts', async () => {
+  mockUserLookup(null)
+  const unknown = await request('/resend-otp', { email: 'unknown@example.com' })
+
+  const verifiedUser = makeUser({ isVerified: true })
+  mockUserLookup(verifiedUser)
+  const alreadyVerified = await request('/resend-otp', { email: verifiedUser.email })
+
+  assert.equal(unknown.status, 200)
+  assert.deepEqual(alreadyVerified, unknown)
+})
+
 test('verification rejects an expired code without verifying the account', async () => {
   const user = makeUser({
     verificationOTP: await bcrypt.hash('123456', 4),
