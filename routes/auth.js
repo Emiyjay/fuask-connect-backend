@@ -308,7 +308,7 @@ router.post('/verify', authLimiter, async (req, res) => {
         _id: user._id,
         isVerified: false,
         verificationOTP: verificationOTPHash,
-        verificationOTPExpiry: { $gt: now },
+        verificationOTPExpiry: { $gt: new Date() },
         verificationOTPAttempts: { $lt: 5 }
       },
       {
@@ -523,7 +523,7 @@ router.post('/reset-password', authLimiter, async (req, res) => {
       {
         _id: user._id,
         passwordResetOTP: passwordResetOTPHash,
-        passwordResetOTPExpiry: { $gt: now },
+        passwordResetOTPExpiry: { $gt: new Date() },
         passwordResetOTPAttempts: { $lt: 5 }
       },
       {
