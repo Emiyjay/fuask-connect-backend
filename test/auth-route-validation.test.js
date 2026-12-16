@@ -1,0 +1,63 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const express = require('express')
+const http = require('node:http')
+
+const authRoutes = require('../routes/auth')
+
+async function request(method, path, body) {
+  const app = express()
+  app.use(express.json())
+  app.use('/api/auth', authRoutes)
+  const server = http.createServer(app)
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/auth${path}`, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return { status: response.status, body: await response.json() }
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+  }
+}
+
+test('verification rejects malformed email and non-six-digit OTP before database access', async () => {
+  const missingEmail = await request('POST', '/verify', { otp: '123456' })
+  assert.equal(missingEmail.status, 400)
+
+  const malformedOTP = await request('POST', '/verify', { email: 'student@example.com', otp: '12345' })
+  assert.equal(malformedOTP.status, 400)
+
+  const nonNumericOTP = await request('POST', '/verify', { email: 'student@example.com', otp: '12ab56' })
+  assert.equal(nonNumericOTP.status, 400)
+})
+
+test('forgot-password rejects non-string and blank email values', async () => {
+  const nonString = await request('POST', '/forgot-password', { email: { value: 'student@example.com' } })
+  assert.equal(nonString.status, 400)
+
+  const blank = await request('POST', '/forgot-password', { email: '   ' })
+  assert.equal(blank.status, 400)
+})
+
+test('reset-password rejects malformed OTP and missing password before database access', async () => {
+  const malformedOTP = await request('POST', '/reset-password', {
+    email: 'student@example.com',
+    otp: '1234',
+    newPassword: 'StrongPassword@2026'
+  })
+  assert.equal(malformedOTP.status, 400)
+
+  const missingPassword = await request('POST', '/reset-password', {
+    email: 'student@example.com',
+    otp: '123456'
+  })
+  assert.equal(missingPassword.status, 400)
+})
