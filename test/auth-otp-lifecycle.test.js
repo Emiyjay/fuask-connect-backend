@@ -9,7 +9,9 @@ const groupSyncPath = require.resolve('../utils/groupSync')
 const originalFindOne = User.findOne
 
 const previousJwtSecret = process.env.JWT_SECRET
+const previousJwtExpiresIn = process.env.JWT_EXPIRES_IN
 process.env.JWT_SECRET = 'test-only-jwt-secret'
+process.env.JWT_EXPIRES_IN = '7d'
 require.cache[groupSyncPath] = {
   id: groupSyncPath,
   filename: groupSyncPath,
@@ -75,6 +77,8 @@ test.after(() => {
   User.findOne = originalFindOne
   if (previousJwtSecret === undefined) delete process.env.JWT_SECRET
   else process.env.JWT_SECRET = previousJwtSecret
+  if (previousJwtExpiresIn === undefined) delete process.env.JWT_EXPIRES_IN
+  else process.env.JWT_EXPIRES_IN = previousJwtExpiresIn
   delete require.cache[groupSyncPath]
 })
 
