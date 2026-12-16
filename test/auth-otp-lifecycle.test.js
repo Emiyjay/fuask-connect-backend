@@ -127,11 +127,11 @@ test('verification does not disclose whether an email exists or is already verif
 })
 
 test('resend OTP returns the same response for unknown and already-verified accounts', async () => {
-  mockUserLookup(null)
+  User.findOne = async () => null
   const unknown = await request('/resend-otp', { email: 'unknown@example.com' })
 
   const verifiedUser = makeUser({ isVerified: true })
-  mockUserLookup(verifiedUser)
+  User.findOne = async () => verifiedUser
   const alreadyVerified = await request('/resend-otp', { email: verifiedUser.email })
 
   assert.equal(unknown.status, 200)
