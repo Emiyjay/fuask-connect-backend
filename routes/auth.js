@@ -278,18 +278,56 @@ router.post('/verify', authLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: 'OTP expired. Please request a new one' })
     }
 
-    const match = await bcrypt.compare(otp, user.verificationOTP)
+    const verificationOTPHash = user.verificationOTP
+    const now = new Date()
+    const match = await bcrypt.compare(otp, verificationOTPHash)
     if (!match) {
-      user.verificationOTPAttempts = (user.verificationOTPAttempts || 0) + 1
-      await user.save()
+      const attemptUpdate = await User.findOneAndUpdate(
+        {
+          _id: user._id,
+          isVerified: false,
+          verificationOTP: verificationOTPHash,
+          verificationOTPExpiry: { $gt: now },
+          verificationOTPAttempts: { $lt: 5 }
+        },
+        { $inc: { verificationOTPAttempts: 1 } },
+        { new: true }
+      )
+
+      if (!attemptUpdate) {
+        const latestUser = await User.findOne({ _id: user._id }).select('+verificationOTPAttempts')
+        if (latestUser && (latestUser.verificationOTPAttempts || 0) >= 5) {
+          return res.status(429).json({ success: false, error: 'Too many incorrect codes. Request a new verification code.' })
+        }
+        return res.status(400).json({ success: false, error: 'Invalid or expired OTP' })
+      }
       return res.status(400).json({ success: false, error: 'Invalid OTP' })
     }
 
-    user.isVerified = true
-    user.verificationOTPAttempts = 0
-    user.verificationOTP = undefined
-    user.verificationOTPExpiry = undefined
-    await user.save()
+    const verifiedUser = await User.findOneAndUpdate(
+      {
+        _id: user._id,
+        isVerified: false,
+        verificationOTP: verificationOTPHash,
+        verificationOTPExpiry: { $gt: now },
+        verificationOTPAttempts: { $lt: 5 }
+      },
+      {
+        $set: { isVerified: true, verificationOTPAttempts: 0 },
+        $unset: { verificationOTP: 1, verificationOTPExpiry: 1 }
+      },
+      { new: true, runValidators: true }
+    )
+
+    if (!verifiedUser) {
+      const latestUser = await User.findOne({ _id: user._id }).select('+verificationOTPAttempts')
+      if (latestUser && (latestUser.verificationOTPAttempts || 0) >= 5) {
+        return res.status(429).json({ success: false, error: 'Too many incorrect codes. Request a new verification code.' })
+      }
+      return res.status(400).json({ success: false, error: 'OTP is invalid, expired, or has already been used' })
+    }
+
+    Object.assign(user, verifiedUser.toObject ? verifiedUser.toObject() : verifiedUser)
 
     if (user.role === 'student') {
       await syncStudentGroups(user)
@@ -457,19 +495,54 @@ router.post('/reset-password', authLimiter, async (req, res) => {
       return res.status(429).json({ success: false, error: 'Too many incorrect codes. Request a new reset code.' })
     }
 
-    const match = await bcrypt.compare(otp, user.passwordResetOTP)
+    const passwordResetOTPHash = user.passwordResetOTP
+    const now = new Date()
+    const match = await bcrypt.compare(otp, passwordResetOTPHash)
     if (!match) {
-      user.passwordResetOTPAttempts = (user.passwordResetOTPAttempts || 0) + 1
-      await user.save()
+      const attemptUpdate = await User.findOneAndUpdate(
+        {
+          _id: user._id,
+          passwordResetOTP: passwordResetOTPHash,
+          passwordResetOTPExpiry: { $gt: now },
+          passwordResetOTPAttempts: { $lt: 5 }
+        },
+        { $inc: { passwordResetOTPAttempts: 1 } },
+        { new: true }
+      )
+
+      if (!attemptUpdate) {
+        const latestUser = await User.findOne({ _id: user._id }).select('+passwordResetOTPAttempts')
+        if (latestUser && (latestUser.passwordResetOTPAttempts || 0) >= 5) {
+          return res.status(429).json({ success: false, error: 'Too many incorrect codes. Request a new reset code.' })
+        }
+        return res.status(400).json({ success: false, error: 'Invalid or expired code' })
+      }
       return res.status(400).json({ success: false, error: 'Invalid or expired code' })
     }
 
-    user.passwordHash = await bcrypt.hash(newPassword, 12)
-    user.passwordResetOTP = undefined
-    user.passwordResetOTPExpiry = undefined
-    user.passwordResetOTPAttempts = 0
-    user.tokenVersion += 1
-    await user.save()
+    const passwordHash = await bcrypt.hash(newPassword, 12)
+    const resetUser = await User.findOneAndUpdate(
+      {
+        _id: user._id,
+        passwordResetOTP: passwordResetOTPHash,
+        passwordResetOTPExpiry: { $gt: now },
+        passwordResetOTPAttempts: { $lt: 5 }
+      },
+      {
+        $set: { passwordHash, passwordResetOTPAttempts: 0 },
+        $unset: { passwordResetOTP: 1, passwordResetOTPExpiry: 1 },
+        $inc: { tokenVersion: 1 }
+      },
+      { new: true, runValidators: true }
+    )
+
+    if (!resetUser) {
+      const latestUser = await User.findOne({ _id: user._id }).select('+passwordResetOTPAttempts')
+      if (latestUser && (latestUser.passwordResetOTPAttempts || 0) >= 5) {
+        return res.status(429).json({ success: false, error: 'Too many incorrect codes. Request a new reset code.' })
+      }
+      return res.status(400).json({ success: false, error: 'Invalid or expired code' })
+    }
 
     res.status(200).json({ success: true, message: 'Password reset successful. Please log in with your new password.' })
   } catch (error) {
