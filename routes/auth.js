@@ -274,11 +274,11 @@ router.post('/verify', authLimiter, async (req, res) => {
     }
 
     const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+verificationOTP +verificationOTPExpiry +verificationOTPAttempts')
-    if (!user) {
-      return res.status(404).json({ success: false, error: 'No account found with this email' })
-    }
-    if (user.isVerified) {
-      return res.status(400).json({ success: false, error: 'Account already verified' })
+    if (!user || user.isVerified) {
+      return res.status(400).json({
+        success: false,
+        error: 'Unable to verify account. Check your email and code, or request a new code.'
+      })
     }
     if ((user.verificationOTPAttempts || 0) >= 5) {
       return res.status(429).json({ success: false, error: 'Too many incorrect codes. Request a new verification code.' })
@@ -371,15 +371,16 @@ router.post('/resend-otp', authLimiter, async (req, res) => {
     }
 
     const user = await User.findOne({ email: email.trim().toLowerCase() })
-    if (!user) {
-      return res.status(404).json({ success: false, error: 'No account found with this email' })
-    }
-    if (user.isVerified) {
-      return res.status(400).json({ success: false, error: 'Account already verified' })
+
+    if (user && !user.isVerified) {
+      await issueOTP(user)
     }
 
-    await issueOTP(user)
-    res.status(200).json({ success: true, message: 'A new OTP has been sent to your email' })
+    // Keep the response identical for unknown, verified, and pending accounts.
+    res.status(200).json({
+      success: true,
+      message: 'If an unverified account exists for that email, a new code has been sent.'
+    })
   } catch (error) {
     console.error('Resend OTP failed:', error.message || error)
     res.status(500).json({ success: false, error: 'Could not send a verification code. Please try again later.' })
