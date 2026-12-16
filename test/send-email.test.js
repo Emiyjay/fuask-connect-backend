@@ -21,6 +21,7 @@ test('password reset OTP emails use a password-reset subject', async () => {
   try {
     await sendOTPEmail('student@example.com', '123456', 'Test Student', 'password-reset')
     assert.equal(sentPayload.subject, 'Reset your FUASK Connect password')
+    assert.match(sentPayload.text, /password reset code/)
     assert.match(sentPayload.text, /123456/)
   } finally {
     global.fetch = previousFetch
