@@ -71,7 +71,17 @@ function mockUserLookup(user) {
     if (filter.isVerified === false && user.isVerified !== false) return null
     if (user[otpField] !== filter[otpField]) return null
     if (!(user[expiryField] > filter[expiryField].$gt)) return null
-    if (!((user[attemptsField] || 0) < filter[attemptsField].$lt)) return null
+    const attemptsFilter = filter.$or
+    if (attemptsFilter) {
+      const belowLimit = attemptsFilter.some(condition => {
+        const rule = condition[attemptsField]
+        if (rule && rule.$exists === false) return user[attemptsField] === undefined
+        return rule && rule.$lt !== undefined && (user[attemptsField] || 0) < rule.$lt
+      })
+      if (!belowLimit) return null
+    } else if (!((user[attemptsField] || 0) < filter[attemptsField].$lt)) {
+      return null
+    }
 
     for (const [field, amount] of Object.entries(update.$inc || {})) {
       user[field] = (user[field] || 0) + amount
@@ -202,6 +212,63 @@ test('concurrent incorrect verification and reset requests cannot exceed five at
   assert.equal(resetUser.passwordResetOTPAttempts, 5)
   assert.equal(resetResults.filter(result => result.status === 400).length, 5)
   assert.equal(resetResults.filter(result => result.status === 429).length, 3)
+})
+
+test('legacy verification OTP records without an attempt counter remain usable and become tracked', async () => {
+  const user = makeUser({
+    verificationOTP: await bcrypt.hash('654321', 4),
+    verificationOTPExpiry: new Date(Date.now() + 60_000)
+  })
+  delete user.verificationOTPAttempts
+  mockUserLookup(user)
+
+  const incorrect = await request('/verify', { email: user.email, otp: '123456' })
+  assert.equal(incorrect.status, 400)
+  assert.equal(user.verificationOTPAttempts, 1)
+
+  const validUser = makeUser({
+    verificationOTP: await bcrypt.hash('123456', 4),
+    verificationOTPExpiry: new Date(Date.now() + 60_000)
+  })
+  delete validUser.verificationOTPAttempts
+  mockUserLookup(validUser)
+
+  const valid = await request('/verify', { email: validUser.email, otp: '123456' })
+  assert.equal(valid.status, 200)
+  assert.equal(validUser.isVerified, true)
+})
+
+test('legacy password-reset OTP records without an attempt counter remain usable and become tracked', async () => {
+  const user = makeUser({
+    passwordResetOTP: await bcrypt.hash('654321', 4),
+    passwordResetOTPExpiry: new Date(Date.now() + 60_000)
+  })
+  delete user.passwordResetOTPAttempts
+  mockUserLookup(user)
+
+  const incorrect = await request('/reset-password', {
+    email: user.email,
+    otp: '123456',
+    newPassword: 'NewStrongPassword@2026'
+  })
+  assert.equal(incorrect.status, 400)
+  assert.equal(user.passwordResetOTPAttempts, 1)
+
+  const validUser = makeUser({
+    passwordResetOTP: await bcrypt.hash('123456', 4),
+    passwordResetOTPExpiry: new Date(Date.now() + 60_000)
+  })
+  delete validUser.passwordResetOTPAttempts
+  mockUserLookup(validUser)
+
+  const valid = await request('/reset-password', {
+    email: validUser.email,
+    otp: '123456',
+    newPassword: 'NewStrongPassword@2026'
+  })
+  assert.equal(valid.status, 200)
+  assert.equal(validUser.passwordResetOTP, undefined)
+  assert.equal(validUser.tokenVersion, 4)
 })
 
 test('valid verification consumes its OTP and marks the account verified', async () => {
