@@ -44,7 +44,7 @@ async function issuePasswordResetOTP(user) {
   const otpHash = await bcrypt.hash(otp, 10)
   const expiry = new Date(Date.now() + 10 * 60 * 1000)
 
-  await sendOTPEmail(user.email, otp, user.displayName)
+  await sendOTPEmail(user.email, otp, user.displayName, 'password-reset')
   user.passwordResetOTP = otpHash
   user.passwordResetOTPExpiry = expiry
   user.passwordResetOTPAttempts = 0
@@ -421,11 +421,11 @@ router.post('/logout', protect, async (req, res) => {
 router.post('/forgot-password', authLimiter, async (req, res) => {
   try {
     const { email } = req.body
-    if (!email) {
+    if (typeof email !== 'string' || !email.trim()) {
       return res.status(400).json({ success: false, error: 'Email is required' })
     }
 
-    const user = await User.findOne({ email: String(email).trim().toLowerCase() })
+    const user = await User.findOne({ email: email.trim().toLowerCase() })
     if (user) {
       await issuePasswordResetOTP(user)
     }
