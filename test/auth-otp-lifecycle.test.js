@@ -7,6 +7,7 @@ const http = require('node:http')
 const User = require('../models/User')
 const groupSyncPath = require.resolve('../utils/groupSync')
 const originalFindOne = User.findOne
+const originalFindOneAndUpdate = User.findOneAndUpdate
 
 const previousJwtSecret = process.env.JWT_SECRET
 const previousJwtExpiresIn = process.env.JWT_EXPIRES_IN
@@ -105,6 +106,7 @@ function makeUser(overrides = {}) {
 
 test.after(() => {
   User.findOne = originalFindOne
+  User.findOneAndUpdate = originalFindOneAndUpdate
   if (previousJwtSecret === undefined) delete process.env.JWT_SECRET
   else process.env.JWT_SECRET = previousJwtSecret
   if (previousJwtExpiresIn === undefined) delete process.env.JWT_EXPIRES_IN
