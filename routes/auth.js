@@ -279,7 +279,6 @@ router.post('/verify', authLimiter, async (req, res) => {
     }
 
     const verificationOTPHash = user.verificationOTP
-    const now = new Date()
     const match = await bcrypt.compare(otp, verificationOTPHash)
     if (!match) {
       const attemptUpdate = await User.findOneAndUpdate(
@@ -287,7 +286,7 @@ router.post('/verify', authLimiter, async (req, res) => {
           _id: user._id,
           isVerified: false,
           verificationOTP: verificationOTPHash,
-          verificationOTPExpiry: { $gt: now },
+          verificationOTPExpiry: { $gt: new Date() },
           verificationOTPAttempts: { $lt: 5 }
         },
         { $inc: { verificationOTPAttempts: 1 } },
@@ -496,14 +495,13 @@ router.post('/reset-password', authLimiter, async (req, res) => {
     }
 
     const passwordResetOTPHash = user.passwordResetOTP
-    const now = new Date()
     const match = await bcrypt.compare(otp, passwordResetOTPHash)
     if (!match) {
       const attemptUpdate = await User.findOneAndUpdate(
         {
           _id: user._id,
           passwordResetOTP: passwordResetOTPHash,
-          passwordResetOTPExpiry: { $gt: now },
+          passwordResetOTPExpiry: { $gt: new Date() },
           passwordResetOTPAttempts: { $lt: 5 }
         },
         { $inc: { passwordResetOTPAttempts: 1 } },
