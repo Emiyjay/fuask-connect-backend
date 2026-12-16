@@ -320,11 +320,11 @@ router.post('/verify', authLimiter, async (req, res) => {
 router.post('/resend-otp', authLimiter, async (req, res) => {
   try {
     const { email } = req.body
-    if (!email) {
+    if (typeof email !== 'string' || !email.trim()) {
       return res.status(400).json({ success: false, error: 'Email is required' })
     }
 
-    const user = await User.findOne({ email: String(email).trim().toLowerCase() })
+    const user = await User.findOne({ email: email.trim().toLowerCase() })
     if (!user) {
       return res.status(404).json({ success: false, error: 'No account found with this email' })
     }
@@ -344,7 +344,7 @@ router.post('/resend-otp', authLimiter, async (req, res) => {
 router.post('/login', authLimiter, async (req, res) => {
   try {
     const { identifier, password } = req.body
-    if (!identifier || !password) {
+    if (typeof identifier !== 'string' || !identifier.trim() || typeof password !== 'string' || !password) {
       return res.status(400).json({ success: false, error: 'Matric number/email and password are required' })
     }
 
