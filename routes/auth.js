@@ -61,11 +61,15 @@ router.post('/register/student', authLimiter, async (req, res) => {
   try {
     const { matricNumber, email, password, displayName } = req.body
 
-    if (!email || !password || !displayName) {
-      return res.status(400).json({ success: false, error: 'Email, password, and display name are required' })
+    if (
+      typeof email !== 'string' || !email.trim() ||
+      typeof password !== 'string' || !password ||
+      typeof displayName !== 'string' || !displayName.trim()
+    ) {
+      return res.status(400).json({ success: false, error: 'Valid email, password, and display name are required' })
     }
 
-    const normalizedEmail = String(email).trim().toLowerCase()
+    const normalizedEmail = email.trim().toLowerCase()
     const passwordCheck = validatePassword(password)
     if (!passwordCheck.valid) {
       return res.status(400).json({ success: false, error: passwordCheck.error })
@@ -159,11 +163,16 @@ router.post('/register/staff', authLimiter, async (req, res) => {
   try {
     const { phoneNumber, email, password, displayName, deptCode, facultyCode } = req.body
 
-    if (!email || !password || !displayName || !phoneNumber) {
-      return res.status(400).json({ success: false, error: 'Phone number, email, password, and display name are required' })
+    if (
+      typeof email !== 'string' || !email.trim() ||
+      typeof password !== 'string' || !password ||
+      typeof displayName !== 'string' || !displayName.trim() ||
+      typeof phoneNumber !== 'string' || !phoneNumber.trim()
+    ) {
+      return res.status(400).json({ success: false, error: 'Valid phone number, email, password, and display name are required' })
     }
 
-    const normalizedEmail = String(email).trim().toLowerCase()
+    const normalizedEmail = email.trim().toLowerCase()
     const passwordCheck = validatePassword(password)
     if (!passwordCheck.valid) {
       return res.status(400).json({ success: false, error: passwordCheck.error })
