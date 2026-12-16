@@ -61,3 +61,55 @@ test('reset-password rejects malformed OTP and missing password before database 
   })
   assert.equal(missingPassword.status, 400)
 })
+
+test('student registration rejects non-string required fields before database access', async () => {
+  const invalidEmail = await request('POST', '/register/student', {
+    matricNumber: 'FUAS/CPC/CSE/25/0095',
+    email: { value: 'student@example.com' },
+    password: 'StrongPassword@2026',
+    displayName: 'Test Student'
+  })
+  assert.equal(invalidEmail.status, 400)
+
+  const invalidPassword = await request('POST', '/register/student', {
+    matricNumber: 'FUAS/CPC/CSE/25/0095',
+    email: 'student@example.com',
+    password: { value: 'StrongPassword@2026' },
+    displayName: 'Test Student'
+  })
+  assert.equal(invalidPassword.status, 400)
+
+  const invalidDisplayName = await request('POST', '/register/student', {
+    matricNumber: 'FUAS/CPC/CSE/25/0095',
+    email: 'student@example.com',
+    password: 'StrongPassword@2026',
+    displayName: ['Test Student']
+  })
+  assert.equal(invalidDisplayName.status, 400)
+})
+
+test('staff registration rejects non-string required fields before database access', async () => {
+  const invalidPhone = await request('POST', '/register/staff', {
+    phoneNumber: { value: '+2348012345678' },
+    email: 'staff@example.com',
+    password: 'StrongPassword@2026',
+    displayName: 'Test Staff'
+  })
+  assert.equal(invalidPhone.status, 400)
+
+  const invalidEmail = await request('POST', '/register/staff', {
+    phoneNumber: '+2348012345678',
+    email: ['staff@example.com'],
+    password: 'StrongPassword@2026',
+    displayName: 'Test Staff'
+  })
+  assert.equal(invalidEmail.status, 400)
+
+  const invalidPassword = await request('POST', '/register/staff', {
+    phoneNumber: '+2348012345678',
+    email: 'staff@example.com',
+    password: { value: 'StrongPassword@2026' },
+    displayName: 'Test Staff'
+  })
+  assert.equal(invalidPassword.status, 400)
+})
