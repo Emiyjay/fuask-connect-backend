@@ -2,9 +2,17 @@ const express = require('express')
 const crypto = require('crypto')
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
-const rateLimit = require('express-rate-limit')
 
 const router = express.Router()
+
+const {
+  registrationLimiter,
+  loginLimiter,
+  verificationLimiter,
+  resendOtpLimiter,
+  forgotPasswordLimiter,
+  resetPasswordLimiter
+} = require('../middleware/authRateLimiters')
 
 const User = require('../models/User')
 const validateMatric = require('../utils/validateMatric')
@@ -15,11 +23,6 @@ const { syncStudentGroups, syncStaffGroups } = require('../utils/groupSync')
 const { protect } = require('../middleware/auth')
 const { getDepartmentByCode } = require('../utils/validateMatric')
 
-const authLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 10,
-  message: { success: false, error: 'Too many attempts. Try again in an hour.' }
-})
 
 function generateOTP() {
   return crypto.randomInt(100000, 1000000).toString()
@@ -57,7 +60,7 @@ function generateToken(user) {
   })
 }
 
-router.post('/register/student', authLimiter, async (req, res) => {
+router.post('/register/student', registrationLimiter, async (req, res) => {
   try {
     const { matricNumber, email, password, displayName } = req.body
 
@@ -159,7 +162,7 @@ router.post('/register/student', authLimiter, async (req, res) => {
   }
 })
 
-router.post('/register/staff', authLimiter, async (req, res) => {
+router.post('/register/staff', registrationLimiter, async (req, res) => {
   try {
     const { phoneNumber, email, password, displayName, deptCode, facultyCode } = req.body
 
@@ -266,7 +269,7 @@ router.post('/register/staff', authLimiter, async (req, res) => {
   }
 })
 
-router.post('/verify', authLimiter, async (req, res) => {
+router.post('/verify', verificationLimiter, async (req, res) => {
   try {
     const { email, otp } = req.body
     if (typeof email !== 'string' || typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {
@@ -363,7 +366,7 @@ router.post('/verify', authLimiter, async (req, res) => {
   }
 })
 
-router.post('/resend-otp', authLimiter, async (req, res) => {
+router.post('/resend-otp', resendOtpLimiter, async (req, res) => {
   try {
     const { email } = req.body
     if (typeof email !== 'string' || !email.trim()) {
@@ -392,7 +395,7 @@ router.post('/resend-otp', authLimiter, async (req, res) => {
 })
 
 // LOGIN: accepts matric number, email, OR phone number as "identifier"
-router.post('/login', authLimiter, async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   try {
     const { identifier, password } = req.body
     if (typeof identifier !== 'string' || !identifier.trim() || typeof password !== 'string' || !password) {
@@ -469,7 +472,7 @@ router.post('/logout', protect, async (req, res) => {
   }
 })
 
-router.post('/forgot-password', authLimiter, async (req, res) => {
+router.post('/forgot-password', forgotPasswordLimiter, async (req, res) => {
   try {
     const { email } = req.body
     if (typeof email !== 'string' || !email.trim()) {
@@ -488,7 +491,7 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
   }
 })
 
-router.post('/reset-password', authLimiter, async (req, res) => {
+router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
   try {
     const { email, otp, newPassword } = req.body
     if (typeof email !== 'string' || typeof otp !== 'string' || !/^\d{6}$/.test(otp) || typeof newPassword !== 'string' || !newPassword) {
