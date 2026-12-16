@@ -260,7 +260,7 @@ router.post('/register/staff', authLimiter, async (req, res) => {
 router.post('/verify', authLimiter, async (req, res) => {
   try {
     const { email, otp } = req.body
-    if (typeof email !== 'string' || typeof otp !== 'string' || !/^\\d{6}$/.test(otp)) {
+    if (typeof email !== 'string' || typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {
       return res.status(400).json({ success: false, error: 'Email and OTP are required' })
     }
 
@@ -440,7 +440,7 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
 router.post('/reset-password', authLimiter, async (req, res) => {
   try {
     const { email, otp, newPassword } = req.body
-    if (typeof email !== 'string' || typeof otp !== 'string' || !/^\\d{6}$/.test(otp) || typeof newPassword !== 'string' || !newPassword) {
+    if (typeof email !== 'string' || typeof otp !== 'string' || !/^\d{6}$/.test(otp) || typeof newPassword !== 'string' || !newPassword) {
       return res.status(400).json({ success: false, error: 'email, otp, and newPassword are required' })
     }
 
