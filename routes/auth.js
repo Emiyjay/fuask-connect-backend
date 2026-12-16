@@ -299,7 +299,10 @@ router.post('/verify', verificationLimiter, async (req, res) => {
           isVerified: false,
           verificationOTP: verificationOTPHash,
           verificationOTPExpiry: { $gt: new Date() },
-          verificationOTPAttempts: { $lt: 5 }
+          $or: [
+            { verificationOTPAttempts: { $lt: 5 } },
+            { verificationOTPAttempts: { $exists: false } }
+          ]
         },
         { $inc: { verificationOTPAttempts: 1 } },
         { new: true }
@@ -321,7 +324,10 @@ router.post('/verify', verificationLimiter, async (req, res) => {
         isVerified: false,
         verificationOTP: verificationOTPHash,
         verificationOTPExpiry: { $gt: new Date() },
-        verificationOTPAttempts: { $lt: 5 }
+        $or: [
+          { verificationOTPAttempts: { $lt: 5 } },
+          { verificationOTPAttempts: { $exists: false } }
+        ]
       },
       {
         $set: { isVerified: true, verificationOTPAttempts: 0 },
@@ -519,7 +525,10 @@ router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
           _id: user._id,
           passwordResetOTP: passwordResetOTPHash,
           passwordResetOTPExpiry: { $gt: new Date() },
-          passwordResetOTPAttempts: { $lt: 5 }
+          $or: [
+            { passwordResetOTPAttempts: { $lt: 5 } },
+            { passwordResetOTPAttempts: { $exists: false } }
+          ]
         },
         { $inc: { passwordResetOTPAttempts: 1 } },
         { new: true }
@@ -541,7 +550,10 @@ router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
         _id: user._id,
         passwordResetOTP: passwordResetOTPHash,
         passwordResetOTPExpiry: { $gt: new Date() },
-        passwordResetOTPAttempts: { $lt: 5 }
+        $or: [
+          { passwordResetOTPAttempts: { $lt: 5 } },
+          { passwordResetOTPAttempts: { $exists: false } }
+        ]
       },
       {
         $set: { passwordHash, passwordResetOTPAttempts: 0 },
