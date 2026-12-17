@@ -28,11 +28,12 @@ function onlySuperAdmin(req, res, next) {
 
 router.get('/audit', protect, async (req, res) => {
   try {
-    if (!['hod', 'dpr', 'dean'].includes(req.user.role) && !hasRole(req.user, 'super_admin')) {
+    if (!['hod', 'dpr', 'dean'].some(role => hasRole(req.user, role)) && !hasRole(req.user, 'super_admin')) {
       return res.status(403).json({ success: false, error: 'Not authorized to view audit logs' })
     }
     const AuditLog = require('../models/AuditLog')
-    const filter = req.user.role === 'hod' ? { 'metadata.deptCode': req.user.deptCode } : {}
+    const isGlobalAdmin = hasRole(req.user, 'super_admin') || hasRole(req.user, 'dpr') || hasRole(req.user, 'dean')
+    const filter = hasRole(req.user, 'hod') && !isGlobalAdmin ? { 'metadata.deptCode': req.user.deptCode } : {}
     const logs = await AuditLog.find(filter)
       .populate('actor', 'displayName role department')
       .sort({ createdAt: -1 })
@@ -50,14 +51,15 @@ router.get('/overview', protect, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Not authorized to view administrative statistics' })
     }
 
-    const base = req.user.role === 'hod' ? { deptCode: req.user.deptCode } : {}
+    const isGlobalAdmin = hasRole(req.user, 'super_admin') || hasRole(req.user, 'dpr') || hasRole(req.user, 'dean')
+    const base = hasRole(req.user, 'hod') && !isGlobalAdmin ? { deptCode: req.user.deptCode } : {}
     const [users, activeUsers, businesses, pendingBusinesses, timetableEntries, announcements] = await Promise.all([
       User.countDocuments({ ...base }),
       User.countDocuments({ ...base, accountStatus: 'active' }),
       Business.countDocuments(),
       Business.countDocuments({ status: 'pending' }),
       Timetable.countDocuments(base),
-      Announcement.countDocuments(req.user.role === 'hod' ? { deptCode: req.user.deptCode } : {})
+      Announcement.countDocuments(hasRole(req.user, 'hod') && !isGlobalAdmin ? { deptCode: req.user.deptCode } : {})
     ])
 
     res.json({
@@ -99,7 +101,7 @@ router.patch('/users/:id/status', protect, canManageStatus, async (req, res) => 
       return res.status(403).json({ success: false, error: 'Only student accounts can have their account status managed here' })
     }
 
-    if (req.user.role === 'hod' && targetUser.deptCode !== req.user.deptCode) {
+    if (hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') && targetUser.deptCode !== req.user.deptCode) {
       return res.status(403).json({ success: false, error: 'You can only manage students in your own department' })
     }
 
