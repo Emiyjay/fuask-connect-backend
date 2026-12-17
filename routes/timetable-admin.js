@@ -202,8 +202,8 @@ router.post('/exams', async (req, res) => {
     if (Number.isNaN(date.getTime())) return res.status(400).json({ success: false, error: 'Invalid exam date' })
 
     const exam = await ExamSchedule.create({
-      deptCode: req.user.deptCode,
-      facultyCode: req.user.facultyCode,
+      deptCode: department.deptCode,
+      facultyCode: department.facultyCode,
       level,
       courseCode: courseCode.trim().toUpperCase(),
       courseTitle: courseTitle.trim(),
