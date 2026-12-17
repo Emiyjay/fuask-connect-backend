@@ -9,7 +9,7 @@ const { protect } = require('../middleware/auth')
 const { uploadField } = require('../middleware/upload')
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const LEVELS = ['100L', '200L', '300L', '400L', '500L']
+const LEVELS = ['100L', '200L', '300L', '400L', '500L', '600L']
 
 function requireHOD(req, res, next) {
   if (req.user.role !== 'hod') {
