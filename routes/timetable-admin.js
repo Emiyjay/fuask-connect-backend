@@ -7,18 +7,30 @@ const ExamSchedule = require('../models/ExamSchedule')
 const TimetableDocument = require('../models/TimetableDocument')
 const { protect } = require('../middleware/auth')
 const { uploadField } = require('../middleware/upload')
+const { getDepartmentByCode } = require('../utils/validateMatric')
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const LEVELS = ['100L', '200L', '300L', '400L', '500L', '600L']
 
-function requireHOD(req, res, next) {
-  if (req.user.role !== 'hod') {
-    return res.status(403).json({ success: false, error: 'Only an HOD can manage timetable publishing' })
-  }
-  if (!req.user.deptCode || !req.user.facultyCode) {
-    return res.status(403).json({ success: false, error: 'Your HOD account is missing its department or faculty assignment' })
-  }
+function requireTimetableManager(req, res, next) {
+  if (!['hod', 'super_admin'].includes(req.user.role)) return res.status(403).json({ success: false, error: 'Not authorized to manage timetables' })
+  if (req.user.role === 'hod' && (!req.user.deptCode || !req.user.facultyCode)) return res.status(403).json({ success: false, error: 'HOD department assignment is incomplete' })
   next()
+}
+
+function resolveDepartment(req, requestedDeptCode, res) {
+  if (req.user.role === 'hod' && requestedDeptCode && requestedDeptCode !== req.user.deptCode) {
+    res.status(403).json({ success: false, error: 'HODs can only manage their assigned department' })
+    return null
+  }
+  const code = req.user.role === 'hod' ? req.user.deptCode : requestedDeptCode
+  const department = getDepartmentByCode(code)
+  if (!department) { res.status(400).json({ success: false, error: 'A valid department code is required' }); return null }
+  return department
+}
+
+function canManageDepartment(req, deptCode) {
+  return req.user.role === 'super_admin' || (req.user.role === 'hod' && req.user.deptCode === deptCode)
 }
 
 function validTime(value) {
@@ -66,7 +78,7 @@ async function hasClassConflict({ deptCode, level, dayOfWeek, startTime, endTime
   return Timetable.exists(query)
 }
 
-router.use(protect, requireHOD)
+router.use(protect, requireTimetableManager)
 
 router.get('/overview', async (req, res) => {
   try {
