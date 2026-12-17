@@ -14,7 +14,7 @@ function canVerifyBusiness(req, res, next) {
 }
 
 function canManagePromotion(req, res, next) {
-  if (!['dpr', 'super_admin'].includes(req.user.role)) {
+  if (!hasRole(req.user, 'dpr') && !hasRole(req.user, 'super_admin')) {
     return res.status(403).json({ success: false, error: 'Not authorized to manage marketplace promotion' })
   }
   next()
@@ -99,6 +99,14 @@ router.patch('/businesses/:id/verify', protect, canVerifyBusiness, async (req, r
       return res.status(404).json({ success: false, error: 'Business not found' })
     }
 
+    await recordAudit({
+      actor: req.user._id,
+      action: 'business.verification.change.requested',
+      targetType: 'Business',
+      targetId: business._id,
+      metadata: { decision }
+    })
+
     business.status = decision
     business.verifiedBy = req.user._id
     business.verifiedAt = decision === 'approved' ? new Date() : null
@@ -125,6 +133,15 @@ router.patch('/businesses/:id/feature', protect, canManagePromotion, async (req,
     if (business.status !== 'approved') {
       return res.status(400).json({ success: false, error: 'Only approved businesses can be featured' })
     }
+
+    const requestedPromotion = enabled === true ? 'featured' : 'free'
+    await recordAudit({
+      actor: req.user._id,
+      action: 'business.promotion.change.requested',
+      targetType: 'Business',
+      targetId: business._id,
+      metadata: { promotionTier: requestedPromotion, requestedDays: enabled === true ? days : null }
+    })
 
     if (enabled === true) {
       const duration = Number(days)
