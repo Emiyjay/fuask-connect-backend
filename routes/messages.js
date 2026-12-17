@@ -7,7 +7,7 @@ const Message = require('../models/Message')
 const User = require('../models/User')
 const Report = require('../models/Report')
 const Block = require('../models/Block')
-const { protect } = require('../middleware/auth')
+const { protect, hasRole } = require('../middleware/auth')
 const { sendPushNotification } = require('../utils/sendPush')
 
 const messageLimiter = rateLimit({
@@ -18,9 +18,11 @@ const messageLimiter = rateLimit({
 
 const MAX_CIPHERTEXT_LENGTH = 10000
 const MAX_NONCE_LENGTH = 1000
+const MAX_DISCLOSED_CONTENT_LENGTH = 5000
+const MAX_REPORT_REASON_LENGTH = 500
 
 function canReviewReports(req, res, next) {
-  if (!['super_admin', 'dpr'].includes(req.user.role)) {
+  if (!hasRole(req.user, 'super_admin') && !hasRole(req.user, 'dpr')) {
     return res.status(403).json({ success: false, error: 'Not authorized to review reports' })
   }
   next()
@@ -323,10 +325,30 @@ router.post('/:id/report', protect, async (req, res) => {
   try {
     const { disclosedContent, reason } = req.body
 
-    if (!disclosedContent || !reason) {
+    if (typeof disclosedContent !== 'string' || typeof reason !== 'string') {
+      return res.status(400).json({
+        success: false,
+        error: 'disclosedContent and reason must be strings'
+      })
+    }
+
+    const safeDisclosedContent = disclosedContent.trim()
+    const safeReason = reason.trim()
+
+    if (!safeDisclosedContent || !safeReason) {
       return res.status(400).json({
         success: false,
         error: 'disclosedContent and reason are required'
+      })
+    }
+
+    if (
+      safeDisclosedContent.length > MAX_DISCLOSED_CONTENT_LENGTH ||
+      safeReason.length > MAX_REPORT_REASON_LENGTH
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'Report content exceeds the allowed length'
       })
     }
 
@@ -357,8 +379,8 @@ router.post('/:id/report', protect, async (req, res) => {
       reporterId: req.user._id,
       reportedUserId: message.senderId,
       messageId: message._id,
-      disclosedContent,
-      reason
+      disclosedContent: safeDisclosedContent,
+      reason: safeReason
     })
 
     res.status(201).json({
