@@ -3,11 +3,11 @@ const router = express.Router()
 
 const Business = require('../models/Business')
 const { uploadField } = require('../middleware/upload')
-const { protect } = require('../middleware/auth')
+const { protect, hasRole } = require('../middleware/auth')
 const { recordAudit } = require('../utils/audit')
 
 function canVerifyBusiness(req, res, next) {
-  if (!['dpr', 'super_admin'].includes(req.user.role)) {
+  if (req.user.role !== 'dpr' && !hasRole(req.user, 'super_admin')) {
     return res.status(403).json({ success: false, error: 'Not authorized to verify businesses' })
   }
   next()
@@ -161,7 +161,7 @@ router.get('/businesses/:id', protect, async (req, res) => {
     }
 
     const isOwner = business.submittedBy.toString() === req.user._id.toString()
-    const isAdmin = ['dpr', 'super_admin'].includes(req.user.role)
+    const isAdmin = req.user.role === 'dpr' || hasRole(req.user, 'super_admin')
 
     if (business.status !== 'approved' && !isOwner && !isAdmin) {
       return res.status(403).json({ success: false, error: 'This business has not been verified yet' })
