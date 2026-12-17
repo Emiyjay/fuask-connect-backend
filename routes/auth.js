@@ -55,7 +55,7 @@ async function issuePasswordResetOTP(user) {
 }
 
 function generateToken(user) {
-  return jwt.sign({ id: user._id, role: user.role, tokenVersion: user.tokenVersion }, process.env.JWT_SECRET, {
+  return jwt.sign({ id: user._id, role: user.role, roles: user.roles?.length ? user.roles : [user.role], tokenVersion: user.tokenVersion }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRES_IN
   })
 }
@@ -253,6 +253,7 @@ router.post('/register/staff', registrationLimiter, async (req, res) => {
         displayName: user.displayName,
         email: user.email,
         role: user.role,
+        roles: user.roles?.length ? user.roles : [user.role],
         department: user.department,
         isVerified: user.isVerified
       }
@@ -362,6 +363,7 @@ router.post('/verify', verificationLimiter, async (req, res) => {
         id: account._id,
         displayName: account.displayName,
         role: account.role,
+        roles: account.roles?.length ? account.roles : [account.role],
         department: account.department,
         level: account.level
       }
