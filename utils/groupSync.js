@@ -12,7 +12,14 @@ async function findOrCreateGroup(filter, groupData) {
 
 async function joinGroup(userId, groupId, role = 'member') {
   const exists = await GroupMembership.findOne({ userId, groupId })
-  if (exists) return exists
+  if (exists) {
+    // Administrative promotion must elevate an existing membership, not leave it at member.
+    if (role === 'admin' && exists.role !== 'admin') {
+      exists.role = 'admin'
+      await exists.save()
+    }
+    return exists
+  }
   return GroupMembership.create({ userId, groupId, role })
 }
 
@@ -72,10 +79,12 @@ async function syncStaffGroups(user) {
     { type: 'school' },
     { type: 'school', name: 'FUASK Campus-Wide' }
   )
-  const schoolRole = ['dpr', 'super_admin'].includes(user.role) ? 'admin' : 'member'
+  const isSuperAdmin = user.role === 'super_admin' || (Array.isArray(user.roles) && user.roles.includes('super_admin'))
+  const isDpr = user.role === 'dpr' || (Array.isArray(user.roles) && user.roles.includes('dpr'))
+  const schoolRole = isDpr || isSuperAdmin ? 'admin' : 'member'
   await joinGroup(user._id, schoolGroup._id, schoolRole)
 
-  if (user.role === 'dpr' || user.role === 'super_admin') {
+  if (isDpr || isSuperAdmin) {
     return
   }
   if (user.role === 'sug') {
