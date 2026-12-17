@@ -10,9 +10,9 @@ const mongoose = require('mongoose')
 const STAFF_ROLES = ['hod', 'dean', 'dpr', 'super_admin']
 
 function canManageAnnouncement(user, announcement) {
-  if (hasRole(user, 'super_admin') || user.role === 'dpr') return true
-  if (user.role === 'hod') return announcement.deptCode === user.deptCode
-  if (user.role === 'dean') {
+  if (hasRole(user, 'super_admin') || hasRole(user, 'dpr')) return true
+  if (hasRole(user, 'hod')) return announcement.deptCode === user.deptCode
+  if (hasRole(user, 'dean')) {
     if (announcement.facultyCode) return announcement.facultyCode === user.facultyCode
     if (announcement.deptCode) {
       const department = getDepartmentByCode(announcement.deptCode)
@@ -23,7 +23,7 @@ function canManageAnnouncement(user, announcement) {
 }
 
 function canPublish(req, res, next) {
-  if (!STAFF_ROLES.includes(req.user.role) && !hasRole(req.user, 'super_admin')) {
+  if (!STAFF_ROLES.some(role => hasRole(req.user, role))) {
     return res.status(403).json({ success: false, error: 'Not authorized to publish announcements' })
   }
   next()
@@ -65,9 +65,9 @@ router.get('/', protect, async (req, res) => {
 router.get('/manage', protect, canPublish, async (req, res) => {
   try {
     let filter = {}
-    if (req.user.role === 'hod') {
+    if (hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') && !hasRole(req.user, 'dpr')) {
       filter = { deptCode: req.user.deptCode }
-    } else if (req.user.role === 'dean') {
+    } else if (hasRole(req.user, 'dean') && !hasRole(req.user, 'super_admin') && !hasRole(req.user, 'dpr')) {
       filter = { facultyCode: req.user.facultyCode }
     }
 
@@ -95,12 +95,12 @@ router.post('/', protect, canPublish, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Invalid audience' })
     }
 
-    if (audience === 'all' && req.user.role !== 'dpr' && !hasRole(req.user, 'super_admin')) {
+    if (audience === 'all' && !hasRole(req.user, 'dpr') && !hasRole(req.user, 'super_admin')) {
       return res.status(403).json({ success: false, error: 'Only DPR or super_admin can publish global announcements' })
     }
 
     const targetDept = audience === 'department' || audience === 'level'
-      ? (req.user.role === 'hod' ? req.user.deptCode : deptCode)
+      ? (hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') && !hasRole(req.user, 'dpr') ? req.user.deptCode : deptCode)
       : null
 
     if ((audience === 'department' || audience === 'level') && !targetDept) {
@@ -113,10 +113,10 @@ router.post('/', protect, canPublish, async (req, res) => {
       if (!canonicalDepartment) {
         return res.status(400).json({ success: false, error: 'Unknown department code' })
       }
-      if (req.user.role === 'hod' && canonicalDepartment.deptCode !== req.user.deptCode) {
+      if (hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') && !hasRole(req.user, 'dpr') && canonicalDepartment.deptCode !== req.user.deptCode) {
         return res.status(403).json({ success: false, error: 'HOD announcements are limited to their department' })
       }
-      if (req.user.role === 'dean' && canonicalDepartment.facultyCode !== req.user.facultyCode) {
+      if (hasRole(req.user, 'dean') && !hasRole(req.user, 'super_admin') && !hasRole(req.user, 'dpr') && canonicalDepartment.facultyCode !== req.user.facultyCode) {
         return res.status(403).json({ success: false, error: 'Dean announcements are limited to their faculty' })
       }
     }
@@ -127,7 +127,7 @@ router.post('/', protect, canPublish, async (req, res) => {
       if (!getFacultyByCode(canonicalFacultyCode)) {
         return res.status(400).json({ success: false, error: 'Unknown faculty code' })
       }
-      if (['hod', 'dean'].includes(req.user.role) && canonicalFacultyCode !== req.user.facultyCode) {
+      if ((hasRole(req.user, 'hod') || hasRole(req.user, 'dean')) && !hasRole(req.user, 'super_admin') && !hasRole(req.user, 'dpr') && canonicalFacultyCode !== req.user.facultyCode) {
         return res.status(403).json({ success: false, error: 'You can only publish faculty announcements within your own faculty' })
       }
     }
@@ -140,6 +140,8 @@ router.post('/', protect, canPublish, async (req, res) => {
     if (parsedExpiry && Number.isNaN(parsedExpiry.getTime())) {
       return res.status(400).json({ success: false, error: 'Invalid expiry date' })
     }
+
+    await recordAudit({ actor: req.user._id, action: 'announcement.create.requested', targetType: 'Announcement', metadata: { audience, deptCode: canonicalDepartment ? canonicalDepartment.deptCode : null, facultyCode: canonicalFacultyCode } })
 
     const announcement = await Announcement.create({
       title,
@@ -172,6 +174,8 @@ router.delete('/:id', protect, canPublish, async (req, res) => {
     if (!canManageAnnouncement(req.user, announcement)) {
       return res.status(403).json({ success: false, error: 'You can only manage announcements within your scope' })
     }
+
+    await recordAudit({ actor: req.user._id, action: 'announcement.delete.requested', targetType: 'Announcement', targetId: announcement._id, metadata: { deptCode: announcement.deptCode } })
 
     const deleted = await Announcement.findByIdAndDelete(announcement._id)
 
