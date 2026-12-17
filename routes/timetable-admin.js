@@ -82,10 +82,13 @@ router.use(protect, requireTimetableManager)
 
 router.get('/overview', async (req, res) => {
   try {
+    const department = req.user.role === 'hod' ? resolveDepartment(req, req.user.deptCode, res) : (req.query.deptCode ? resolveDepartment(req, req.query.deptCode, res) : null)
+    if (req.user.role === 'hod' && !department) return
+    const filter = department ? { deptCode: department.deptCode } : {}
     const [classes, exams, documents] = await Promise.all([
-      Timetable.find({ deptCode: req.user.deptCode }).sort({ level: 1, dayOfWeek: 1, startTime: 1 }),
-      ExamSchedule.find({ deptCode: req.user.deptCode }).sort({ level: 1, examDate: 1, startTime: 1 }),
-      TimetableDocument.find({ deptCode: req.user.deptCode }).sort({ updatedAt: -1 })
+      Timetable.find(filter).sort({ level: 1, dayOfWeek: 1, startTime: 1 }),
+      ExamSchedule.find(filter).sort({ level: 1, examDate: 1, startTime: 1 }),
+      TimetableDocument.find(filter).sort({ updatedAt: -1 })
     ])
     res.json({ success: true, data: { classes, exams, documents } })
   } catch (error) {
@@ -97,15 +100,17 @@ router.get('/overview', async (req, res) => {
 router.post('/classes', async (req, res) => {
   try {
     if (!validateClassFields(req.body, res)) return
+    const department = resolveDepartment(req, req.body.deptCode, res)
+    if (!department) return
     const { level, courseCode, courseTitle, dayOfWeek, startTime, endTime, venue, lecturerName } = req.body
 
-    if (await hasClassConflict({ deptCode: req.user.deptCode, level, dayOfWeek, startTime, endTime })) {
+    if (await hasClassConflict({ deptCode: department.deptCode, level, dayOfWeek, startTime, endTime })) {
       return res.status(409).json({ success: false, error: 'This class overlaps another class for the selected level.' })
     }
 
     const entry = await Timetable.create({
-      deptCode: req.user.deptCode,
-      facultyCode: req.user.facultyCode,
+      deptCode: department.deptCode,
+      facultyCode: department.facultyCode,
       level,
       courseCode: courseCode.trim().toUpperCase(),
       courseTitle: courseTitle.trim(),
@@ -128,18 +133,20 @@ router.patch('/classes/:id', async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, error: 'Invalid timetable entry ID' })
     }
-    const entry = await Timetable.findOne({ _id: req.params.id, deptCode: req.user.deptCode })
-    if (!entry) return res.status(404).json({ success: false, error: 'Class not found in your department' })
+    const entry = await Timetable.findById(req.params.id)
+    if (!entry || !canManageDepartment(req, entry.deptCode)) return res.status(404).json({ success: false, error: 'Class not found in an authorized department' })
 
     const allowed = ['level', 'courseCode', 'courseTitle', 'dayOfWeek', 'startTime', 'endTime', 'venue', 'lecturerName']
     for (const key of allowed) {
       if (req.body[key] !== undefined) entry[key] = req.body[key]
     }
-    entry.facultyCode = req.user.facultyCode
+    const department = getDepartmentByCode(entry.deptCode)
+    if (!department) return res.status(400).json({ success: false, error: 'Invalid department assignment' })
+    entry.facultyCode = department.facultyCode
 
     if (!validateClassFields(entry, res)) return
     if (await hasClassConflict({
-      deptCode: req.user.deptCode,
+      deptCode: entry.deptCode,
       level: entry.level,
       dayOfWeek: entry.dayOfWeek,
       startTime: entry.startTime,
@@ -166,8 +173,9 @@ router.delete('/classes/:id', async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, error: 'Invalid timetable entry ID' })
     }
-    const result = await Timetable.deleteOne({ _id: req.params.id, deptCode: req.user.deptCode })
-    if (!result.deletedCount) return res.status(404).json({ success: false, error: 'Class not found in your department' })
+    const entry = await Timetable.findById(req.params.id)
+    if (!entry || !canManageDepartment(req, entry.deptCode)) return res.status(404).json({ success: false, error: 'Class not found in an authorized department' })
+    await Timetable.deleteOne({ _id: entry._id })
     res.json({ success: true, message: 'Class removed' })
   } catch (error) {
     console.error(error)
@@ -177,6 +185,8 @@ router.delete('/classes/:id', async (req, res) => {
 
 router.post('/exams', async (req, res) => {
   try {
+    const department = resolveDepartment(req, req.body.deptCode, res)
+    if (!department) return
     const { level, courseCode, courseTitle, examDate, startTime, endTime, venue } = req.body
     if (!level || !courseCode || !courseTitle || !examDate || !startTime || !endTime || !venue) {
       return res.status(400).json({ success: false, error: 'All exam fields are required' })
@@ -215,8 +225,9 @@ router.delete('/exams/:id', async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, error: 'Invalid exam ID' })
     }
-    const result = await ExamSchedule.deleteOne({ _id: req.params.id, deptCode: req.user.deptCode })
-    if (!result.deletedCount) return res.status(404).json({ success: false, error: 'Exam not found in your department' })
+    const exam = await ExamSchedule.findById(req.params.id)
+    if (!exam || !canManageDepartment(req, exam.deptCode)) return res.status(404).json({ success: false, error: 'Exam not found in an authorized department' })
+    await ExamSchedule.deleteOne({ _id: exam._id })
     res.json({ success: true, message: 'Exam removed' })
   } catch (error) {
     console.error(error)
@@ -228,14 +239,16 @@ router.post('/document', uploadField('file', 'fuask-connect/timetables'), async 
   try {
     if (!req.file) return res.status(400).json({ success: false, error: 'A PDF file is required' })
     if (req.file.mimetype !== 'application/pdf') return res.status(400).json({ success: false, error: 'Only PDF timetable documents are allowed' })
+    const department = resolveDepartment(req, req.body.deptCode, res)
+    if (!department) return
     const { level } = req.body
     if (!validLevel(level)) return res.status(400).json({ success: false, error: 'A valid academic level is required' })
 
     const doc = await TimetableDocument.findOneAndUpdate(
-      { deptCode: req.user.deptCode, level },
+      { deptCode: department.deptCode, level },
       {
-        deptCode: req.user.deptCode,
-        facultyCode: req.user.facultyCode,
+        deptCode: department.deptCode,
+        facultyCode: department.facultyCode,
         level,
         fileUrl: req.file.path,
         uploadedBy: req.user._id
