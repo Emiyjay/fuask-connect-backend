@@ -447,6 +447,18 @@ router.post('/login', loginLimiter, async (req, res) => {
     user.lastActive = new Date()
     await user.save()
 
+    // Reconcile academic groups for existing verified accounts during login.
+    // This is idempotent and also repairs outdated faculty group names.
+    try {
+      if (user.role === 'student') {
+        await syncStudentGroups(user)
+      } else {
+        await syncStaffGroups(user)
+      }
+    } catch (syncError) {
+      console.error('Academic group sync failed during login:', syncError.message || syncError)
+    }
+
     const token = generateToken(user)
 
     res.status(200).json({
