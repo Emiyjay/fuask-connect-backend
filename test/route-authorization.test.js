@@ -105,6 +105,10 @@ test('route authorization boundaries reject cross-scope and unauthorized request
   const timetableCrossDean = await requestRoute('../routes/timetable', medDean, 'GET', '/department/CSE')
   assert.equal(timetableCrossDean.status, 403)
 
+  const additiveHod = { ...cseStudent, roles: ['student', 'hod'] }
+  const additiveHodCrossDepartment = await requestRoute('../routes/timetable', additiveHod, 'GET', '/department/SE')
+  assert.equal(additiveHodCrossDepartment.status, 403)
+
   const timetableStudentWrite = await requestRoute('../routes/timetable', cseStudent, 'POST', '/', {
     deptCode: 'CSE', facultyCode: 'CPC', level: '200', courseCode: 'CYB201',
     courseTitle: 'Cybersecurity', dayOfWeek: 'Monday', startTime: '08:00',
