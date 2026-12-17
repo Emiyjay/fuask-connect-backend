@@ -15,7 +15,7 @@ const userSchema = new mongoose.Schema({
     unique: true,
     sparse: true,
     trim: true,
-    required: function () { return this.role !== 'student' }
+    required: function () { return ['lecturer', 'hod', 'dean', 'sug', 'dpr'].includes(this.role) }
   },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true, select: false },
