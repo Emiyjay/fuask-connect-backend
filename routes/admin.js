@@ -46,7 +46,7 @@ router.get('/audit', protect, async (req, res) => {
 
 router.get('/overview', protect, async (req, res) => {
   try {
-    if (!['hod', 'dpr', 'dean', 'super_admin'].includes(req.user.role)) {
+    if (!['hod', 'dpr', 'dean'].includes(req.user.role) && !hasRole(req.user, 'super_admin')) {
       return res.status(403).json({ success: false, error: 'Not authorized to view administrative statistics' })
     }
 
