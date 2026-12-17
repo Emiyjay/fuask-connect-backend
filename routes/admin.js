@@ -103,6 +103,15 @@ router.patch('/users/:id/status', protect, canManageStatus, async (req, res) => 
       return res.status(403).json({ success: false, error: 'You can only manage students in your own department' })
     }
 
+    // Persist the intent before changing account access; the completion event follows the save.
+    await recordAudit({
+      actor: req.user._id,
+      action: 'user.status.change.requested',
+      targetType: 'User',
+      targetId: targetUser._id,
+      metadata: { accountStatus, deptCode: targetUser.deptCode }
+    })
+
     targetUser.accountStatus = accountStatus
     targetUser.tokenVersion += 1
     await targetUser.save()
@@ -180,6 +189,19 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
       targetUser.deptCode = null
       targetUser.facultyCode = null
     }
+
+    // Persist the intent before changing privileges; the completion event follows group sync.
+    await recordAudit({
+      actor: req.user._id,
+      action: 'user.role.change.requested',
+      targetType: 'User',
+      targetId: targetUser._id,
+      metadata: {
+        requestedRole: role,
+        deptCode: targetUser.deptCode,
+        facultyCode: targetUser.facultyCode
+      }
+    })
 
     targetUser.role = role
     targetUser.roles = [role]
