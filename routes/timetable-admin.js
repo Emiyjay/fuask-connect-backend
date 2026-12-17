@@ -5,7 +5,7 @@ const router = express.Router()
 const Timetable = require('../models/Timetable')
 const ExamSchedule = require('../models/ExamSchedule')
 const TimetableDocument = require('../models/TimetableDocument')
-const { protect } = require('../middleware/auth')
+const { protect, hasRole } = require('../middleware/auth')
 const { uploadField } = require('../middleware/upload')
 const { getDepartmentByCode } = require('../utils/validateMatric')
 
@@ -13,7 +13,7 @@ const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 const LEVELS = ['100L', '200L', '300L', '400L', '500L', '600L']
 
 function requireTimetableManager(req, res, next) {
-  if (!['hod', 'super_admin'].includes(req.user.role)) return res.status(403).json({ success: false, error: 'Not authorized to manage timetables' })
+  if (!hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin')) return res.status(403).json({ success: false, error: 'Not authorized to manage timetables' })
   if (req.user.role === 'hod' && (!req.user.deptCode || !req.user.facultyCode)) return res.status(403).json({ success: false, error: 'HOD department assignment is incomplete' })
   next()
 }
@@ -30,7 +30,7 @@ function resolveDepartment(req, requestedDeptCode, res) {
 }
 
 function canManageDepartment(req, deptCode) {
-  return req.user.role === 'super_admin' || (req.user.role === 'hod' && req.user.deptCode === deptCode)
+  return hasRole(req.user, 'super_admin') || (req.user.role === 'hod' && req.user.deptCode === deptCode)
 }
 
 function validTime(value) {
