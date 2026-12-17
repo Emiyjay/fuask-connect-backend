@@ -124,7 +124,11 @@ router.patch('/users/:id/status', protect, canManageStatus, async (req, res) => 
 router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => {
   try {
     const { role, deptCode, facultyCode } = req.body
-    const allowedRoles = ['lecturer', 'hod', 'dean', 'sug', 'dpr', 'super_admin']
+    const allowedRoles = ['lecturer', 'hod', 'dean', 'sug', 'dpr']
+
+    if (role === 'super_admin') {
+      return res.status(403).json({ success: false, error: 'Super-admin access can only be provisioned through the controlled owner bootstrap process' })
+    }
 
     if (!allowedRoles.includes(role)) {
       return res.status(400).json({ success: false, error: 'Invalid role' })
