@@ -43,6 +43,10 @@ const userSchema = new mongoose.Schema({
     enum: ['active', 'withdrawn', 'expelled', 'suspended'],
     default: 'active'
   },
+  roles: {
+    type: [{ type: String, enum: ['student', 'lecturer', 'hod', 'dean', 'sug', 'dpr', 'super_admin'] }],
+    default: []
+  },
   role: {
     type: String,
     enum: ['student', 'lecturer', 'hod', 'dean', 'sug', 'dpr', 'super_admin'],
