@@ -16,7 +16,7 @@ function baseUser(role, overrides = {}) {
     passwordHash: 'test-hash',
     displayName: 'Test User',
     department: 'Cyber Security',
-    faculty: 'Faculty of Computing and Communication',
+    faculty: 'Faculty of Computing',
     facultyCode: 'CPC',
     deptCode: 'CSE',
     role,
@@ -29,7 +29,7 @@ test('department lookup is canonical and normalized', () => {
   assert.deepEqual(department, {
     deptCode: 'CSE',
     department: 'Cyber Security',
-    faculty: 'Faculty of Computing and Communication',
+    faculty: 'Faculty of Computing',
     facultyCode: 'CPC',
     duration: 4
   })
@@ -39,7 +39,7 @@ test('department lookup is canonical and normalized', () => {
 test('faculty lookup is canonical and normalized', () => {
   assert.deepEqual(getFacultyByCode(' cpc '), {
     facultyCode: 'CPC',
-    faculty: 'Faculty of Computing and Communication'
+    faculty: 'Faculty of Computing'
   })
   assert.equal(getFacultyByCode('UNKNOWN'), null)
 })
@@ -80,7 +80,7 @@ test('Dean requires faculty scope but not department scope', async () => {
   const user = baseUser('dean', {
     department: undefined,
     deptCode: undefined,
-    faculty: 'Faculty of Computing and Communication',
+    faculty: 'Faculty of Computing',
     facultyCode: 'CPC'
   })
   await assert.doesNotReject(user.validate())
