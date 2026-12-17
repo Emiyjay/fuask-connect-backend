@@ -3,8 +3,8 @@ const User = require('../models/User')
 
 function hasRole(user, role) {
   if (!user) return false
-  const roles = Array.isArray(user.roles) && user.roles.length ? user.roles : [user.role]
-  return roles.includes(role)
+  const roles = new Set([user.role, ...(Array.isArray(user.roles) ? user.roles : [])].filter(Boolean))
+  return roles.has(role)
 }
 
 async function protect(req, res, next) {
