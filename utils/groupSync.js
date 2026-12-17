@@ -1,5 +1,6 @@
 const Group = require('../models/Group')
 const GroupMembership = require('../models/GroupMembership')
+const { getFacultyByCode } = require('./validateMatric')
 
 async function findOrCreateGroup(filter, groupData) {
   let group = await Group.findOne(filter)
@@ -15,6 +16,25 @@ async function joinGroup(userId, groupId, role = 'member') {
   return GroupMembership.create({ userId, groupId, role })
 }
 
+async function findOrCreateFacultyGroup(user, schoolGroup) {
+  const canonicalFaculty = getFacultyByCode(user.facultyCode)
+  const facultyName = canonicalFaculty ? canonicalFaculty.faculty : user.faculty
+
+  const facultyGroup = await findOrCreateGroup(
+    { type: 'faculty', facultyCode: user.facultyCode },
+    { type: 'faculty', facultyCode: user.facultyCode, name: facultyName, parentGroupId: schoolGroup._id }
+  )
+
+  // Existing groups may predate the canonical faculty-name mapping.
+  // Update only the name; preserve the group ID, memberships, posts, and hierarchy.
+  if (facultyName && facultyGroup.name !== facultyName) {
+    facultyGroup.name = facultyName
+    await facultyGroup.save()
+  }
+
+  return facultyGroup
+}
+
 async function syncStudentGroups(user) {
   const schoolGroup = await findOrCreateGroup(
     { type: 'school' },
@@ -22,10 +42,7 @@ async function syncStudentGroups(user) {
   )
   await joinGroup(user._id, schoolGroup._id, 'member')
 
-  const facultyGroup = await findOrCreateGroup(
-    { type: 'faculty', facultyCode: user.facultyCode },
-    { type: 'faculty', facultyCode: user.facultyCode, name: user.faculty, parentGroupId: schoolGroup._id }
-  )
+  const facultyGroup = await findOrCreateFacultyGroup(user, schoolGroup)
   await joinGroup(user._id, facultyGroup._id, 'member')
 
   const deptGroup = await findOrCreateGroup(
@@ -71,10 +88,7 @@ async function syncStaffGroups(user) {
   }
 
   if (['dean', 'hod', 'lecturer'].includes(user.role)) {
-    const facultyGroup = await findOrCreateGroup(
-      { type: 'faculty', facultyCode: user.facultyCode },
-      { type: 'faculty', facultyCode: user.facultyCode, name: user.faculty, parentGroupId: schoolGroup._id }
-    )
+    const facultyGroup = await findOrCreateFacultyGroup(user, schoolGroup)
     await joinGroup(user._id, facultyGroup._id, user.role === 'dean' ? 'oversight' : 'member')
 
     if (user.role === 'hod' || user.role === 'lecturer') {
