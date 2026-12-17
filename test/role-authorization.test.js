@@ -21,3 +21,10 @@ test('hasRole safely rejects missing users and malformed role collections', () =
   assert.equal(hasRole({}, 'student'), false)
   assert.equal(hasRole({ role: 'student', roles: 'super_admin' }, 'super_admin'), false)
 })
+
+
+test('hasRole always retains the primary role when an additive roles array is incomplete', () => {
+  const account = { role: 'student', roles: ['super_admin'] }
+  assert.equal(hasRole(account, 'student'), true)
+  assert.equal(hasRole(account, 'super_admin'), true)
+})
