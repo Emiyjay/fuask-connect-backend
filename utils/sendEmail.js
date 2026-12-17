@@ -8,7 +8,7 @@ function escapeHtml(value) {
   })[char])
 }
 
-async function sendOTPEmail(toEmail, otp, displayName) {
+async function sendOTPEmail(toEmail, otp, displayName, purpose = 'verification') {
   const apiKey = process.env.RESEND_API_KEY
   const from = process.env.EMAIL_FROM
 
@@ -26,16 +26,19 @@ async function sendOTPEmail(toEmail, otp, displayName) {
 
   const safeName = escapeHtml(displayName || 'Student')
   const safeOtp = escapeHtml(otp)
+  const codePurpose = purpose === 'password-reset' ? 'password reset' : 'account verification'
 
   const emailPayload = {
     from,
     to: [toEmail],
-    subject: 'Verify your FUASK Connect account',
-    text: `Hi ${displayName || 'Student'}, your FUASK Connect verification code is ${otp}. It expires in 10 minutes.`,
+    subject: purpose === 'password-reset'
+      ? 'Reset your FUASK Connect password'
+      : 'Verify your FUASK Connect account',
+    text: `Hi ${displayName || 'Student'}, your FUASK Connect ${codePurpose} code is ${otp}. It expires in 10 minutes.`,
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 480px; margin: auto; padding: 24px; color: #172033;">
         <h2>Hi ${safeName},</h2>
-        <p>Your FUASK Connect verification code is:</p>
+        <p>Your FUASK Connect ${codePurpose} code is:</p>
         <div style="background: #f3f5f8; padding: 20px; text-align: center; border-radius: 8px;">
           <h1 style="letter-spacing: 6px; margin: 0; color: #172033;">${safeOtp}</h1>
         </div>

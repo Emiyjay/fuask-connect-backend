@@ -1,8 +1,8 @@
 const FUASK_DEPARTMENTS = {
-  'FUAS/CPC/CSE': { department: 'Cyber Security', faculty: 'Faculty of Computing and Communication', facultyCode: 'CPC', duration: 4 },
-  'FUAS/CPC/SE':  { department: 'Software Engineering', faculty: 'Faculty of Computing and Communication', facultyCode: 'CPC', duration: 4 },
-  'FUAS/CPC/CSC': { department: 'Computer Science', faculty: 'Faculty of Computing and Communication', facultyCode: 'CPC', duration: 4 },
-  'FUAS/CPC/IT':  { department: 'Information Technology', faculty: 'Faculty of Computing and Communication', facultyCode: 'CPC', duration: 4 },
+  'FUAS/CPC/CSE': { department: 'Cyber Security', faculty: 'Faculty of Computing', facultyCode: 'CPC', duration: 4 },
+  'FUAS/CPC/SE':  { department: 'Software Engineering', faculty: 'Faculty of Computing', facultyCode: 'CPC', duration: 4 },
+  'FUAS/CPC/CSC': { department: 'Computer Science', faculty: 'Faculty of Computing', facultyCode: 'CPC', duration: 4 },
+  'FUAS/CPC/IT':  { department: 'Information Technology', faculty: 'Faculty of Computing', facultyCode: 'CPC', duration: 4 },
   'FUAS/MED/MBBS': { department: 'Medicine and Surgery', faculty: 'Faculty of Medicine', facultyCode: 'MED', duration: 6 },
   'FUAS/MED/ANA': { department: 'Anatomy', faculty: 'Faculty of Medicine', facultyCode: 'MED', duration: 5 },
   'FUAS/MED/PHY': { department: 'Physiology', faculty: 'Faculty of Medicine', facultyCode: 'MED', duration: 5 },

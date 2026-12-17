@@ -2,9 +2,17 @@ const express = require('express')
 const crypto = require('crypto')
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
-const rateLimit = require('express-rate-limit')
 
 const router = express.Router()
+
+const {
+  registrationLimiter,
+  loginLimiter,
+  verificationLimiter,
+  resendOtpLimiter,
+  forgotPasswordLimiter,
+  resetPasswordLimiter
+} = require('../middleware/authRateLimiters')
 
 const User = require('../models/User')
 const validateMatric = require('../utils/validateMatric')
@@ -15,11 +23,6 @@ const { syncStudentGroups, syncStaffGroups } = require('../utils/groupSync')
 const { protect } = require('../middleware/auth')
 const { getDepartmentByCode } = require('../utils/validateMatric')
 
-const authLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 10,
-  message: { success: false, error: 'Too many attempts. Try again in an hour.' }
-})
 
 function generateOTP() {
   return crypto.randomInt(100000, 1000000).toString()
@@ -35,6 +38,19 @@ async function issueOTP(user) {
 
   user.verificationOTP = otpHash
   user.verificationOTPExpiry = expiry
+  user.verificationOTPAttempts = 0
+  await user.save()
+}
+
+async function issuePasswordResetOTP(user) {
+  const otp = generateOTP()
+  const otpHash = await bcrypt.hash(otp, 10)
+  const expiry = new Date(Date.now() + 10 * 60 * 1000)
+
+  await sendOTPEmail(user.email, otp, user.displayName, 'password-reset')
+  user.passwordResetOTP = otpHash
+  user.passwordResetOTPExpiry = expiry
+  user.passwordResetOTPAttempts = 0
   await user.save()
 }
 
@@ -44,15 +60,19 @@ function generateToken(user) {
   })
 }
 
-router.post('/register/student', authLimiter, async (req, res) => {
+router.post('/register/student', registrationLimiter, async (req, res) => {
   try {
     const { matricNumber, email, password, displayName } = req.body
 
-    if (!email || !password || !displayName) {
-      return res.status(400).json({ success: false, error: 'Email, password, and display name are required' })
+    if (
+      typeof email !== 'string' || !email.trim() ||
+      typeof password !== 'string' || !password ||
+      typeof displayName !== 'string' || !displayName.trim()
+    ) {
+      return res.status(400).json({ success: false, error: 'Valid email, password, and display name are required' })
     }
 
-    const normalizedEmail = String(email).trim().toLowerCase()
+    const normalizedEmail = email.trim().toLowerCase()
     const passwordCheck = validatePassword(password)
     if (!passwordCheck.valid) {
       return res.status(400).json({ success: false, error: passwordCheck.error })
@@ -142,15 +162,20 @@ router.post('/register/student', authLimiter, async (req, res) => {
   }
 })
 
-router.post('/register/staff', authLimiter, async (req, res) => {
+router.post('/register/staff', registrationLimiter, async (req, res) => {
   try {
     const { phoneNumber, email, password, displayName, deptCode, facultyCode } = req.body
 
-    if (!email || !password || !displayName || !phoneNumber) {
-      return res.status(400).json({ success: false, error: 'Phone number, email, password, and display name are required' })
+    if (
+      typeof email !== 'string' || !email.trim() ||
+      typeof password !== 'string' || !password ||
+      typeof displayName !== 'string' || !displayName.trim() ||
+      typeof phoneNumber !== 'string' || !phoneNumber.trim()
+    ) {
+      return res.status(400).json({ success: false, error: 'Valid phone number, email, password, and display name are required' })
     }
 
-    const normalizedEmail = String(email).trim().toLowerCase()
+    const normalizedEmail = email.trim().toLowerCase()
     const passwordCheck = validatePassword(password)
     if (!passwordCheck.valid) {
       return res.status(400).json({ success: false, error: passwordCheck.error })
@@ -244,52 +269,101 @@ router.post('/register/staff', authLimiter, async (req, res) => {
   }
 })
 
-router.post('/verify', authLimiter, async (req, res) => {
+router.post('/verify', verificationLimiter, async (req, res) => {
   try {
     const { email, otp } = req.body
-    if (!email || !otp) {
+    if (typeof email !== 'string' || typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {
       return res.status(400).json({ success: false, error: 'Email and OTP are required' })
     }
 
-    const user = await User.findOne({ email: email.toLowerCase() }).select('+verificationOTP +verificationOTPExpiry')
-    if (!user) {
-      return res.status(404).json({ success: false, error: 'No account found with this email' })
+    const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+verificationOTP +verificationOTPExpiry +verificationOTPAttempts')
+    if (!user || user.isVerified) {
+      return res.status(400).json({
+        success: false,
+        error: 'Unable to verify account. Check your email and code, or request a new code.'
+      })
     }
-    if (user.isVerified) {
-      return res.status(400).json({ success: false, error: 'Account already verified' })
+    if ((user.verificationOTPAttempts || 0) >= 5) {
+      return res.status(429).json({ success: false, error: 'Too many incorrect codes. Request a new verification code.' })
     }
-    if (!user.verificationOTP || new Date() > user.verificationOTPExpiry) {
+    if (!user.verificationOTP || !user.verificationOTPExpiry || new Date() > user.verificationOTPExpiry) {
       return res.status(400).json({ success: false, error: 'OTP expired. Please request a new one' })
     }
 
-    const match = await bcrypt.compare(otp, user.verificationOTP)
+    const verificationOTPHash = user.verificationOTP
+    const match = await bcrypt.compare(otp, verificationOTPHash)
     if (!match) {
+      const attemptUpdate = await User.findOneAndUpdate(
+        {
+          _id: user._id,
+          isVerified: false,
+          verificationOTP: verificationOTPHash,
+          verificationOTPExpiry: { $gt: new Date() },
+          $or: [
+            { verificationOTPAttempts: { $lt: 5 } },
+            { verificationOTPAttempts: { $exists: false } }
+          ]
+        },
+        { $inc: { verificationOTPAttempts: 1 } },
+        { new: true }
+      )
+
+      if (!attemptUpdate) {
+        const latestUser = await User.findOne({ _id: user._id }).select('+verificationOTPAttempts')
+        if (latestUser && (latestUser.verificationOTPAttempts || 0) >= 5) {
+          return res.status(429).json({ success: false, error: 'Too many incorrect codes. Request a new verification code.' })
+        }
+        return res.status(400).json({ success: false, error: 'Invalid or expired OTP' })
+      }
       return res.status(400).json({ success: false, error: 'Invalid OTP' })
     }
 
-    user.isVerified = true
-    user.verificationOTP = undefined
-    user.verificationOTPExpiry = undefined
-    await user.save()
+    const verifiedUser = await User.findOneAndUpdate(
+      {
+        _id: user._id,
+        isVerified: false,
+        verificationOTP: verificationOTPHash,
+        verificationOTPExpiry: { $gt: new Date() },
+        $or: [
+          { verificationOTPAttempts: { $lt: 5 } },
+          { verificationOTPAttempts: { $exists: false } }
+        ]
+      },
+      {
+        $set: { isVerified: true, verificationOTPAttempts: 0 },
+        $unset: { verificationOTP: 1, verificationOTPExpiry: 1 }
+      },
+      { new: true, runValidators: true }
+    )
 
-    if (user.role === 'student') {
-      await syncStudentGroups(user)
-    } else {
-      await syncStaffGroups(user)
+    if (!verifiedUser) {
+      const latestUser = await User.findOne({ _id: user._id }).select('+verificationOTPAttempts')
+      if (latestUser && (latestUser.verificationOTPAttempts || 0) >= 5) {
+        return res.status(429).json({ success: false, error: 'Too many incorrect codes. Request a new verification code.' })
+      }
+      return res.status(400).json({ success: false, error: 'OTP is invalid, expired, or has already been used' })
     }
 
-    const token = generateToken(user)
+    const account = verifiedUser
+
+    if (account.role === 'student') {
+      await syncStudentGroups(account)
+    } else {
+      await syncStaffGroups(account)
+    }
+
+    const token = generateToken(account)
 
     res.status(200).json({
       success: true,
       message: 'Account verified! Welcome to FUASK Connect.',
       token,
       data: {
-        id: user._id,
-        displayName: user.displayName,
-        role: user.role,
-        department: user.department,
-        level: user.level
+        id: account._id,
+        displayName: account.displayName,
+        role: account.role,
+        department: account.department,
+        level: account.level
       }
     })
   } catch (error) {
@@ -298,34 +372,39 @@ router.post('/verify', authLimiter, async (req, res) => {
   }
 })
 
-router.post('/resend-otp', authLimiter, async (req, res) => {
+router.post('/resend-otp', resendOtpLimiter, async (req, res) => {
   try {
     const { email } = req.body
-    if (!email) {
+    if (typeof email !== 'string' || !email.trim()) {
       return res.status(400).json({ success: false, error: 'Email is required' })
     }
 
-    const user = await User.findOne({ email: String(email).trim().toLowerCase() })
-    if (!user) {
-      return res.status(404).json({ success: false, error: 'No account found with this email' })
-    }
-    if (user.isVerified) {
-      return res.status(400).json({ success: false, error: 'Account already verified' })
+    const user = await User.findOne({ email: email.trim().toLowerCase() })
+
+    if (user && !user.isVerified) {
+      await issueOTP(user)
     }
 
-    await issueOTP(user)
-    res.status(200).json({ success: true, message: 'A new OTP has been sent to your email' })
+    // Keep the response identical for unknown, verified, and pending accounts.
+    res.status(200).json({
+      success: true,
+      message: 'If an unverified account exists for that email, a new code has been sent.'
+    })
   } catch (error) {
     console.error('Resend OTP failed:', error.message || error)
-    res.status(500).json({ success: false, error: 'Could not send a verification code. Please try again later.' })
+    // Avoid exposing account existence or mail-provider state through the response.
+    res.status(200).json({
+      success: true,
+      message: 'If an unverified account exists for that email, a new code has been sent.'
+    })
   }
 })
 
 // LOGIN: accepts matric number, email, OR phone number as "identifier"
-router.post('/login', authLimiter, async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   try {
     const { identifier, password } = req.body
-    if (!identifier || !password) {
+    if (typeof identifier !== 'string' || !identifier.trim() || typeof password !== 'string' || !password) {
       return res.status(400).json({ success: false, error: 'Matric number/email and password are required' })
     }
 
@@ -368,6 +447,18 @@ router.post('/login', authLimiter, async (req, res) => {
     user.lastActive = new Date()
     await user.save()
 
+    // Reconcile academic groups for existing verified accounts during login.
+    // This is idempotent and also repairs outdated faculty group names.
+    try {
+      if (user.role === 'student') {
+        await syncStudentGroups(user)
+      } else {
+        await syncStaffGroups(user)
+      }
+    } catch (syncError) {
+      console.error('Academic group sync failed during login:', syncError.message || syncError)
+    }
+
     const token = generateToken(user)
 
     res.status(200).json({
@@ -399,16 +490,16 @@ router.post('/logout', protect, async (req, res) => {
   }
 })
 
-router.post('/forgot-password', authLimiter, async (req, res) => {
+router.post('/forgot-password', forgotPasswordLimiter, async (req, res) => {
   try {
     const { email } = req.body
-    if (!email) {
+    if (typeof email !== 'string' || !email.trim()) {
       return res.status(400).json({ success: false, error: 'Email is required' })
     }
 
-    const user = await User.findOne({ email: String(email).trim().toLowerCase() })
+    const user = await User.findOne({ email: email.trim().toLowerCase() })
     if (user) {
-      await issueOTP(user)
+      await issuePasswordResetOTP(user)
     }
 
     res.status(200).json({ success: true, message: 'If that email is registered, a reset code has been sent.' })
@@ -418,10 +509,10 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
   }
 })
 
-router.post('/reset-password', authLimiter, async (req, res) => {
+router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
   try {
     const { email, otp, newPassword } = req.body
-    if (!email || !otp || !newPassword) {
+    if (typeof email !== 'string' || typeof otp !== 'string' || !/^\d{6}$/.test(otp) || typeof newPassword !== 'string' || !newPassword) {
       return res.status(400).json({ success: false, error: 'email, otp, and newPassword are required' })
     }
 
@@ -430,21 +521,67 @@ router.post('/reset-password', authLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: passwordCheck.error })
     }
 
-    const user = await User.findOne({ email: email.toLowerCase() }).select('+verificationOTP +verificationOTPExpiry')
-    if (!user || !user.verificationOTP || new Date() > user.verificationOTPExpiry) {
+    const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+passwordResetOTP +passwordResetOTPExpiry +passwordResetOTPAttempts')
+    if (!user || !user.passwordResetOTP || !user.passwordResetOTPExpiry || new Date() > user.passwordResetOTPExpiry) {
       return res.status(400).json({ success: false, error: 'Invalid or expired code' })
     }
+    if ((user.passwordResetOTPAttempts || 0) >= 5) {
+      return res.status(429).json({ success: false, error: 'Too many incorrect codes. Request a new reset code.' })
+    }
 
-    const match = await bcrypt.compare(otp, user.verificationOTP)
+    const passwordResetOTPHash = user.passwordResetOTP
+    const match = await bcrypt.compare(otp, passwordResetOTPHash)
     if (!match) {
+      const attemptUpdate = await User.findOneAndUpdate(
+        {
+          _id: user._id,
+          passwordResetOTP: passwordResetOTPHash,
+          passwordResetOTPExpiry: { $gt: new Date() },
+          $or: [
+            { passwordResetOTPAttempts: { $lt: 5 } },
+            { passwordResetOTPAttempts: { $exists: false } }
+          ]
+        },
+        { $inc: { passwordResetOTPAttempts: 1 } },
+        { new: true }
+      )
+
+      if (!attemptUpdate) {
+        const latestUser = await User.findOne({ _id: user._id }).select('+passwordResetOTPAttempts')
+        if (latestUser && (latestUser.passwordResetOTPAttempts || 0) >= 5) {
+          return res.status(429).json({ success: false, error: 'Too many incorrect codes. Request a new reset code.' })
+        }
+        return res.status(400).json({ success: false, error: 'Invalid or expired code' })
+      }
       return res.status(400).json({ success: false, error: 'Invalid or expired code' })
     }
 
-    user.passwordHash = await bcrypt.hash(newPassword, 12)
-    user.verificationOTP = undefined
-    user.verificationOTPExpiry = undefined
-    user.tokenVersion += 1
-    await user.save()
+    const passwordHash = await bcrypt.hash(newPassword, 12)
+    const resetUser = await User.findOneAndUpdate(
+      {
+        _id: user._id,
+        passwordResetOTP: passwordResetOTPHash,
+        passwordResetOTPExpiry: { $gt: new Date() },
+        $or: [
+          { passwordResetOTPAttempts: { $lt: 5 } },
+          { passwordResetOTPAttempts: { $exists: false } }
+        ]
+      },
+      {
+        $set: { passwordHash, passwordResetOTPAttempts: 0 },
+        $unset: { passwordResetOTP: 1, passwordResetOTPExpiry: 1 },
+        $inc: { tokenVersion: 1 }
+      },
+      { new: true, runValidators: true }
+    )
+
+    if (!resetUser) {
+      const latestUser = await User.findOne({ _id: user._id }).select('+passwordResetOTPAttempts')
+      if (latestUser && (latestUser.passwordResetOTPAttempts || 0) >= 5) {
+        return res.status(429).json({ success: false, error: 'Too many incorrect codes. Request a new reset code.' })
+      }
+      return res.status(400).json({ success: false, error: 'Invalid or expired code' })
+    }
 
     res.status(200).json({ success: true, message: 'Password reset successful. Please log in with your new password.' })
   } catch (error) {
