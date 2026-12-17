@@ -3,14 +3,14 @@ const router = express.Router()
 
 const Announcement = require('../models/Announcement')
 const { recordAudit } = require('../utils/audit')
-const { protect } = require('../middleware/auth')
+const { protect, hasRole } = require('../middleware/auth')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
 const mongoose = require('mongoose')
 
 const STAFF_ROLES = ['hod', 'dean', 'dpr', 'super_admin']
 
 function canManageAnnouncement(user, announcement) {
-  if (['dpr', 'super_admin'].includes(user.role)) return true
+  if (hasRole(user, 'super_admin') || user.role === 'dpr') return true
   if (user.role === 'hod') return announcement.deptCode === user.deptCode
   if (user.role === 'dean') {
     if (announcement.facultyCode) return announcement.facultyCode === user.facultyCode
@@ -23,7 +23,7 @@ function canManageAnnouncement(user, announcement) {
 }
 
 function canPublish(req, res, next) {
-  if (!STAFF_ROLES.includes(req.user.role)) {
+  if (!STAFF_ROLES.includes(req.user.role) && !hasRole(req.user, 'super_admin')) {
     return res.status(403).json({ success: false, error: 'Not authorized to publish announcements' })
   }
   next()
@@ -95,7 +95,7 @@ router.post('/', protect, canPublish, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Invalid audience' })
     }
 
-    if (audience === 'all' && !['dpr', 'super_admin'].includes(req.user.role)) {
+    if (audience === 'all' && req.user.role !== 'dpr' && !hasRole(req.user, 'super_admin')) {
       return res.status(403).json({ success: false, error: 'Only DPR or super_admin can publish global announcements' })
     }
 

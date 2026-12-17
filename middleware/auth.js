@@ -1,6 +1,12 @@
 const jwt = require('jsonwebtoken')
 const User = require('../models/User')
 
+function hasRole(user, role) {
+  if (!user) return false
+  const roles = Array.isArray(user.roles) && user.roles.length ? user.roles : [user.role]
+  return roles.includes(role)
+}
+
 async function protect(req, res, next) {
   try {
     const authHeader = req.headers.authorization
@@ -27,4 +33,4 @@ async function protect(req, res, next) {
   }
 }
 
-module.exports = { protect }
+module.exports = { protect, hasRole }

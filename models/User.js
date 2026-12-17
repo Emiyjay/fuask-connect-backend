@@ -15,7 +15,7 @@ const userSchema = new mongoose.Schema({
     unique: true,
     sparse: true,
     trim: true,
-    required: function () { return this.role !== 'student' }
+    required: function () { return ['lecturer', 'hod', 'dean', 'sug', 'dpr'].includes(this.role) }
   },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true, select: false },
@@ -42,6 +42,10 @@ const userSchema = new mongoose.Schema({
     type: String,
     enum: ['active', 'withdrawn', 'expelled', 'suspended'],
     default: 'active'
+  },
+  roles: {
+    type: [{ type: String, enum: ['student', 'lecturer', 'hod', 'dean', 'sug', 'dpr', 'super_admin'] }],
+    default: []
   },
   role: {
     type: String,

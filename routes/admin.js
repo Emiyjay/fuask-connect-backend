@@ -6,21 +6,21 @@ const User = require('../models/User')
 const Business = require('../models/Business')
 const Timetable = require('../models/Timetable')
 const Announcement = require('../models/Announcement')
-const { protect } = require('../middleware/auth')
+const { protect, hasRole } = require('../middleware/auth')
 const { syncStaffGroups } = require('../utils/groupSync')
 const { recordAudit } = require('../utils/audit')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
 
 
 function canManageStatus(req, res, next) {
-  if (!['hod', 'super_admin'].includes(req.user.role)) {
+  if (!hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin')) {
     return res.status(403).json({ success: false, error: 'Not authorized to perform this action' })
   }
   next()
 }
 
 function onlySuperAdmin(req, res, next) {
-  if (req.user.role !== 'super_admin') {
+  if (!hasRole(req.user, 'super_admin')) {
     return res.status(403).json({ success: false, error: 'Only super_admin can promote roles' })
   }
   next()
@@ -28,7 +28,7 @@ function onlySuperAdmin(req, res, next) {
 
 router.get('/audit', protect, async (req, res) => {
   try {
-    if (!['hod', 'dpr', 'dean', 'super_admin'].includes(req.user.role)) {
+    if (!['hod', 'dpr', 'dean'].includes(req.user.role) && !hasRole(req.user, 'super_admin')) {
       return res.status(403).json({ success: false, error: 'Not authorized to view audit logs' })
     }
     const AuditLog = require('../models/AuditLog')
@@ -46,7 +46,7 @@ router.get('/audit', protect, async (req, res) => {
 
 router.get('/overview', protect, async (req, res) => {
   try {
-    if (!['hod', 'dpr', 'dean', 'super_admin'].includes(req.user.role)) {
+    if (!['hod', 'dpr', 'dean'].includes(req.user.role) && !hasRole(req.user, 'super_admin')) {
       return res.status(403).json({ success: false, error: 'Not authorized to view administrative statistics' })
     }
 
@@ -124,7 +124,11 @@ router.patch('/users/:id/status', protect, canManageStatus, async (req, res) => 
 router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => {
   try {
     const { role, deptCode, facultyCode } = req.body
-    const allowedRoles = ['lecturer', 'hod', 'dean', 'sug', 'dpr', 'super_admin']
+    const allowedRoles = ['lecturer', 'hod', 'dean', 'sug', 'dpr']
+
+    if (role === 'super_admin') {
+      return res.status(403).json({ success: false, error: 'Super-admin access can only be provisioned through the controlled owner bootstrap process' })
+    }
 
     if (!allowedRoles.includes(role)) {
       return res.status(400).json({ success: false, error: 'Invalid role' })
@@ -178,6 +182,7 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
     }
 
     targetUser.role = role
+    targetUser.roles = [role]
     targetUser.tokenVersion += 1
     await targetUser.save()
 
