@@ -21,10 +21,8 @@ function loadRoute(routePath, user) {
       },
       hasRole(candidate, role) {
         if (!candidate) return false
-        const roles = Array.isArray(candidate.roles) && candidate.roles.length
-          ? candidate.roles
-          : [candidate.role]
-        return roles.includes(role)
+        const roles = new Set([candidate.role, ...(Array.isArray(candidate.roles) ? candidate.roles : [])].filter(Boolean))
+        return roles.has(role)
       }
     }
   }
@@ -171,4 +169,19 @@ test('route authorization boundaries reject cross-scope and unauthorized request
     role: 'dean', facultyCode: 'CPC'
   })
   assert.equal(promoteInvalidId.status, 400)
+
+  const additiveSuperAdmin = {
+    ...cseStudent,
+    roles: ['student', 'super_admin'],
+    _id: '507f1f77bcf86cd799439018'
+  }
+  const additiveAdminInvalidId = await requestRoute('../routes/admin', additiveSuperAdmin, 'PATCH', '/users/not-an-object-id/promote', {
+    role: 'dean', facultyCode: 'CPC'
+  })
+  assert.equal(additiveAdminInvalidId.status, 400)
+
+  const ordinaryStudentAdminDenied = await requestRoute('../routes/admin', cseStudent, 'PATCH', '/users/not-an-object-id/promote', {
+    role: 'dean', facultyCode: 'CPC'
+  })
+  assert.equal(ordinaryStudentAdminDenied.status, 403)
 })
