@@ -2,6 +2,7 @@ const mongoose = require('mongoose')
 
 const roleChangeJobSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  activeUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: undefined },
   requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   role: {
     type: String,
@@ -25,5 +26,6 @@ const roleChangeJobSchema = new mongoose.Schema({
 }, { timestamps: true })
 
 roleChangeJobSchema.index({ status: 1, createdAt: 1 })
+roleChangeJobSchema.index({ activeUserId: 1 }, { unique: true, sparse: true })
 
 module.exports = mongoose.model('RoleChangeJob', roleChangeJobSchema)
