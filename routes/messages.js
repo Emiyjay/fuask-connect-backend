@@ -198,6 +198,99 @@ router.post('/device-keys', protect, async (req, res) => {
   }
 })
 
+
+router.get('/device-keys', protect, async (req, res) => {
+  try {
+    const keys = await DeviceKey.find({ userId: req.user._id })
+      .select('deviceId protocol publicKey fingerprint status label createdAt updatedAt revokedAt')
+      .sort({ createdAt: -1 })
+      .lean()
+
+    return res.status(200).json({
+      success: true,
+      count: keys.length,
+      data: keys
+    })
+  } catch (error) {
+    console.error(error)
+    return res.status(500).json({ success: false, error: 'Device keys could not be retrieved' })
+  }
+})
+
+router.delete('/device-keys/:deviceId', protect, async (req, res) => {
+  const { deviceId } = req.params
+  if (typeof deviceId !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(deviceId)) {
+    return res.status(400).json({ success: false, error: 'Invalid device ID' })
+  }
+
+  let session
+  try {
+    session = await mongoose.startSession()
+    let revokedKey = null
+
+    await session.withTransaction(async () => {
+      const result = await DeviceKey.findOneAndUpdate(
+        {
+          userId: req.user._id,
+          deviceId,
+          status: 'active'
+        },
+        {
+          $set: { status: 'revoked', revokedAt: new Date() }
+        },
+        { new: true, session }
+      )
+
+      if (!result) {
+        const existing = await DeviceKey.findOne({
+          userId: req.user._id,
+          deviceId
+        }).session(session)
+
+        const error = new Error(existing ? 'This device key is already revoked' : 'Device key not found')
+        error.code = existing ? 'DEVICE_KEY_ALREADY_REVOKED' : 'DEVICE_KEY_NOT_FOUND'
+        throw error
+      }
+
+      await recordAudit({
+        actor: req.user._id,
+        action: 'messaging.device_key.revoked',
+        targetType: 'DeviceKey',
+        targetId: result._id,
+        metadata: {
+          deviceId: result.deviceId,
+          protocol: result.protocol,
+          fingerprint: result.fingerprint
+        },
+        ipAddress: req.ip
+      }, { session })
+
+      revokedKey = result
+    })
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        deviceId: revokedKey.deviceId,
+        fingerprint: revokedKey.fingerprint,
+        status: revokedKey.status,
+        revokedAt: revokedKey.revokedAt
+      }
+    })
+  } catch (error) {
+    if (error.code === 'DEVICE_KEY_NOT_FOUND') {
+      return res.status(404).json({ success: false, error: error.message })
+    }
+    if (error.code === 'DEVICE_KEY_ALREADY_REVOKED') {
+      return res.status(409).json({ success: false, error: error.message })
+    }
+    console.error(error)
+    return res.status(500).json({ success: false, error: 'Device key revocation could not be completed' })
+  } finally {
+    if (session) await session.endSession()
+  }
+})
+
 router.get('/public-key/:userId', protect, async (req, res) => {
   try {
     const { userId } = req.params
