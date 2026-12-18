@@ -8,6 +8,7 @@ const User = require('../models/User')
 const Report = require('../models/Report')
 const Block = require('../models/Block')
 const DeviceKey = require('../models/DeviceKey')
+const { incrementDeviceKeySetRevision } = require('../utils/deviceKeySetRevision')
 const { protect, hasRole } = require('../middleware/auth')
 const { sendPushNotification } = require('../utils/sendPush')
 const { normalizeLegacyPublicKey } = require('../utils/legacyPublicKey')
@@ -132,6 +133,8 @@ router.post('/device-keys', protect, deviceKeyRegistrationLimiter, async (req, r
         userId: req.user._id,
         ...key
       }], { session })
+
+      await incrementDeviceKeySetRevision(req.user._id, session)
 
       await recordAudit({
         actor: req.user._id,
@@ -259,6 +262,8 @@ router.delete('/device-keys/:deviceId', protect, async (req, res) => {
         error.code = existing ? 'DEVICE_KEY_ALREADY_REVOKED' : 'DEVICE_KEY_NOT_FOUND'
         throw error
       }
+
+      await incrementDeviceKeySetRevision(req.user._id, session)
 
       await recordAudit({
         actor: req.user._id,
