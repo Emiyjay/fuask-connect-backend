@@ -19,6 +19,7 @@ function v2Message(overrides = {}) {
     encryptionVersion: 2,
     protocol: 'nacl-box-v1',
     senderDeviceId: 'sender_device_identifier',
+    senderKeyFingerprint: 'b'.repeat(64),
     senderDeviceKeySetVersion: 1,
     recipientDeviceKeySetVersion: 1,
     envelopes: [
@@ -41,6 +42,11 @@ test('version 2 fields cannot be supplied without encryptionVersion 2', async ()
   const doc = legacyMessage()
   doc.senderDeviceId = 'sender_device_identifier'
   await assert.rejects(() => doc.validate(), /require encryptionVersion: 2/)
+})
+
+test('version 2 requires a sender key fingerprint', async () => {
+  const doc = v2Message({ senderKeyFingerprint: undefined })
+  await assert.rejects(() => doc.validate(), /Incomplete version 2 message envelope/)
 })
 
 test('version 2 requires protocol, sender device, revision and at least two envelopes', async () => {
