@@ -22,7 +22,7 @@ const { sendOTPEmail } = require('../utils/sendEmail')
 const { syncStudentGroups, syncStaffGroups } = require('../utils/groupSync')
 const { protect } = require('../middleware/auth')
 const { getDepartmentByCode } = require('../utils/validateMatric')
-const { isAllowedBrowserOrigin, setBrowserSession, clearBrowserSession, SESSION_COOKIE, parseCookies } = require('../utils/browserSession')
+const { isAllowedBrowserOrigin, setBrowserSession, clearBrowserSession } = require('../utils/browserSession')
 
 
 function generateOTP() {
