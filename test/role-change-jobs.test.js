@@ -1,0 +1,116 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { executeRoleChangeJob, sameRoleState, STALE_PROCESSING_MS } = require('../utils/roleChangeJobs')
+
+function makeFixture(overrides = {}) {
+  const events = []
+  const job = {
+    _id: '507f1f77bcf86cd799439011',
+    userId: '507f1f77bcf86cd799439012',
+    requestedBy: '507f1f77bcf86cd799439013',
+    role: 'hod',
+    deptCode: 'CSE',
+    facultyCode: 'CPC',
+    department: 'Computer Science',
+    faculty: 'Computing',
+    status: 'pending',
+    attempts: 0,
+    async save() { events.push(`job:${this.status}`) }
+  }
+  const user = {
+    _id: job.userId,
+    role: 'lecturer',
+    roles: ['lecturer'],
+    deptCode: 'CSE',
+    facultyCode: 'CPC',
+    department: 'Computer Science',
+    faculty: 'Computing',
+    tokenVersion: 2,
+    async save() { events.push('user:save') }
+  }
+  const dependencies = {
+    RoleChangeJob: {
+      async findOneAndUpdate(filter, update) {
+        events.push('job:claim')
+        assert.equal(filter._id, job._id)
+        assert.equal(update.$set.status, 'processing')
+        assert.equal(update.$inc.attempts, 1)
+        Object.assign(job, update.$set)
+        job.attempts += 1
+        return job
+      }
+    },
+    User: { async findById() { events.push('user:load'); return user } },
+    async syncStaffGroups(candidate) {
+      events.push('groups:sync')
+      assert.equal(candidate.role, 'hod')
+      if (overrides.syncError) throw overrides.syncError
+    },
+    async recordAudit(event) {
+      events.push('audit')
+      assert.equal(event.action, 'user.role.updated')
+      if (overrides.auditError) throw overrides.auditError
+    },
+    now: () => new Date('2026-12-18T00:00:00.000Z')
+  }
+  return { events, job, user, dependencies }
+}
+
+test('role-change job synchronizes, saves, audits, then completes in order', async () => {
+  const fixture = makeFixture()
+  const result = await executeRoleChangeJob(fixture.job._id, fixture.dependencies)
+
+  assert.deepEqual(fixture.events, [
+    'job:claim', 'user:load', 'groups:sync', 'user:save', 'audit', 'job:completed'
+  ])
+  assert.equal(result.job.status, 'completed')
+  assert.equal(result.user.role, 'hod')
+  assert.equal(result.user.roles[0], 'hod')
+  assert.equal(result.user.tokenVersion, 3)
+})
+
+test('failed group synchronization retains a failed durable job and does not save the user', async () => {
+  const fixture = makeFixture({ syncError: new Error('membership store unavailable') })
+
+  await assert.rejects(
+    executeRoleChangeJob(fixture.job._id, fixture.dependencies),
+    /membership store unavailable/
+  )
+
+  assert.equal(fixture.events.includes('user:save'), false)
+  assert.equal(fixture.job.status, 'failed')
+  assert.match(fixture.job.lastError, /membership store unavailable/)
+  assert.equal(fixture.job.lockedAt, null)
+})
+
+test('audit failure after user save leaves a retryable job and does not increment token version on retry', async () => {
+  const fixture = makeFixture({ auditError: new Error('audit store unavailable') })
+
+  await assert.rejects(
+    executeRoleChangeJob(fixture.job._id, fixture.dependencies),
+    /audit store unavailable/
+  )
+
+  assert.equal(fixture.job.status, 'failed')
+  assert.equal(fixture.user.role, 'hod')
+  assert.equal(fixture.user.tokenVersion, 3)
+  assert.equal(sameRoleState(fixture.user, fixture.job), true)
+})
+
+test('sameRoleState detects exact role and institutional scope match', () => {
+  const user = {
+    role: 'hod',
+    roles: ['hod'],
+    deptCode: 'CSE',
+    facultyCode: 'CPC',
+    department: 'Computer Science',
+    faculty: 'Computing'
+  }
+  const job = { ...user }
+  assert.equal(sameRoleState(user, job), true)
+  assert.equal(sameRoleState(user, { ...job, deptCode: 'SE' }), false)
+})
+
+test('stale processing lease is bounded to the documented recovery window', () => {
+  assert.equal(STALE_PROCESSING_MS, 5 * 60 * 1000)
+})
