@@ -4,7 +4,7 @@ const router = express.Router()
 const Group = require('../models/Group')
 const GroupMembership = require('../models/GroupMembership')
 const User = require('../models/User')
-const { protect } = require('../middleware/auth')
+const { protect, hasRole } = require('../middleware/auth')
 
 function shuffle(array) {
   const arr = [...array]
@@ -16,7 +16,7 @@ function shuffle(array) {
 }
 
 function canGenerateGroups(req, res, next) {
-  if (!['lecturer', 'hod', 'dean', 'super_admin'].includes(req.user.role)) {
+  if (!['lecturer', 'hod', 'dean', 'super_admin'].some(role => hasRole(req.user, role))) {
     return res.status(403).json({ success: false, error: 'Not authorized to create assignment groups' })
   }
   next()
@@ -129,7 +129,7 @@ router.post('/course/join', protect, async (req, res) => {
       return res.status(400).json({ success: false, error: 'You are already a member of this course group' })
     }
 
-    const role = ['lecturer', 'hod', 'dean'].includes(req.user.role) ? 'admin' : 'member'
+    const role = ['lecturer', 'hod', 'dean'].some(role => hasRole(req.user, role)) ? 'admin' : 'member'
     await GroupMembership.create({ groupId: group._id, userId: req.user._id, role })
 
     res.status(200).json({ success: true, message: `You joined ${group.name}`, data: group })
@@ -352,7 +352,7 @@ router.get('/:id', protect, async (req, res) => {
     const membership = await GroupMembership.findOne({ groupId: group._id, userId: req.user._id })
     const isCreator = group.createdBy && group.createdBy.toString() === req.user._id.toString()
 
-    if (!membership && !isCreator && group.type !== 'club' && req.user.role !== 'super_admin') {
+    if (!membership && !isCreator && group.type !== 'club' && !hasRole(req.user, 'super_admin')) {
       return res.status(403).json({ success: false, error: 'You do not have access to this group' })
     }
 
@@ -376,7 +376,7 @@ router.get('/:id/members', protect, async (req, res) => {
     const membership = await GroupMembership.findOne({ groupId: group._id, userId: req.user._id })
     const isCreator = group.createdBy && group.createdBy.toString() === req.user._id.toString()
 
-    if (!membership && !isCreator && group.type !== 'club' && req.user.role !== 'super_admin') {
+    if (!membership && !isCreator && group.type !== 'club' && !hasRole(req.user, 'super_admin')) {
       return res.status(403).json({ success: false, error: 'You do not have access to this group' })
     }
 
