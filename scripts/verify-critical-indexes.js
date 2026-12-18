@@ -40,8 +40,8 @@ const criticalIndexes = [
     name: 'unique_user_device_key',
     key: { userId: 1, deviceId: 1 },
     unique: true
-  }
-,  {
+  },
+  {
     collection: DeviceKeySet.collection.collectionName,
     name: 'unique_device_key_set_user',
     key: { userId: 1 },
