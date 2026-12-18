@@ -45,7 +45,7 @@ async function main() {
   for (const check of checks) {
     let result
     try {
-      result = await countDuplicateGroups(check.model.collection, check.fields)
+      result = await countDuplicateGroups(check.model.collection, check.fields, { sparse: Boolean(check.sparse) })
     } catch (error) {
       if (error.codeName === 'NamespaceNotFound' || error.code === 26) {
         result = { duplicateGroups: 0, affectedDocuments: 0 }
