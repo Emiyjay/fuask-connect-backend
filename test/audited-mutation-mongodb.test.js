@@ -6,6 +6,9 @@ const Announcement = require('../models/Announcement')
 const AuditLog = require('../models/AuditLog')
 const Business = require('../models/Business')
 const Timetable = require('../models/Timetable')
+const ExamSchedule = require('../models/ExamSchedule')
+const ExamScheduleLock = require('../models/ExamScheduleLock')
+const { ensureExamScheduleLock, acquireExamScheduleLock } = require('../utils/examScheduleLock')
 const { ensureScheduleLock, acquireScheduleLock } = require('../utils/timetableScheduleLock')
 const { runAuditedMutation } = require('../utils/runAuditedMutation')
 
@@ -17,7 +20,7 @@ test('audited mutation MongoDB transaction integration', { skip: !uri }, async t
   try {
     // Complete model collection and index initialization before opening transactions.
     // This prevents first-use catalog changes from racing the transaction.
-    await Promise.all([Announcement.init(), AuditLog.init(), Business.init(), Timetable.init()])
+    await Promise.all([Announcement.init(), AuditLog.init(), Business.init(), Timetable.init(), ExamSchedule.init(), ExamScheduleLock.init()])
     await t.test('announcement and audit record commit together', async () => {
       const actor = new mongoose.Types.ObjectId()
       let created
@@ -124,6 +127,64 @@ test('audited mutation MongoDB transaction integration', { skip: !uri }, async t
       assert.equal(outcomes.filter(item => item.status === 'fulfilled').length, 1)
       assert.equal(outcomes.filter(item => item.status === 'rejected' && item.reason.code === 'SCHEDULE_CONFLICT').length, 1)
       assert.equal(await Timetable.countDocuments({ ...scope, startTime: '09:00', endTime: '10:00' }), 1)
+    })
+
+    await t.test('concurrent overlapping exams serialize for the same department, level and date', async () => {
+      const examDay = new Date(Date.UTC(2027, 0, 12))
+      const scope = { deptCode: 'TESTEXAM', level: '200L', examDay }
+      await ensureExamScheduleLock(scope)
+      const actor = new mongoose.Types.ObjectId()
+
+      async function attemptExam(courseCode) {
+        const session = await mongoose.startSession()
+        try {
+          await session.withTransaction(async () => {
+            await acquireExamScheduleLock(session, scope)
+            const nextDay = new Date(examDay.getTime() + 24 * 60 * 60 * 1000)
+            const conflict = await ExamSchedule.exists({
+              deptCode: scope.deptCode,
+              level: scope.level,
+              examDate: { $gte: examDay, $lt: nextDay },
+              startTime: { $lt: '11:00' },
+              endTime: { $gt: '10:00' }
+            }).session(session)
+            if (conflict) {
+              const error = new Error('exam overlap')
+              error.code = 'EXAM_SCHEDULE_CONFLICT'
+              throw error
+            }
+            await ExamSchedule.create([{
+              deptCode: scope.deptCode,
+              facultyCode: 'TEST',
+              level: scope.level,
+              courseCode,
+              courseTitle: 'Exam concurrency test',
+              examDate: examDay,
+              startTime: '10:00',
+              endTime: '11:00',
+              venue: 'Test Hall',
+              createdBy: actor
+            }], { session })
+          })
+          return true
+        } finally {
+          await session.endSession()
+        }
+      }
+
+      const outcomes = await Promise.allSettled([
+        attemptExam('EXAM101'),
+        attemptExam('EXAM102')
+      ])
+      assert.equal(outcomes.filter(item => item.status === 'fulfilled').length, 1)
+      assert.equal(outcomes.filter(item => item.status === 'rejected' && item.reason.code === 'EXAM_SCHEDULE_CONFLICT').length, 1)
+      assert.equal(await ExamSchedule.countDocuments({
+        deptCode: scope.deptCode,
+        level: scope.level,
+        examDate: examDay,
+        startTime: '10:00',
+        endTime: '11:00'
+      }), 1)
     })
 
     await t.test('invalid audit record rolls back announcement creation', async () => {
