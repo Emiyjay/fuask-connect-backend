@@ -34,8 +34,8 @@ const checks = [
     label: 'user device key identity',
     model: DeviceKey,
     fields: ['userId', 'deviceId']
-  }
-,  {
+  },
+  {
     label: 'per-user device key-set state',
     model: DeviceKeySet,
     fields: ['userId']
