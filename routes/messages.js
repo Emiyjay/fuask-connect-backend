@@ -503,6 +503,7 @@ router.post('/v2', protect, messageLimiter, async (req, res) => {
       MESSAGE_ACCOUNT_UNAVAILABLE: 404,
       MESSAGE_BLOCKED: 403,
       MESSAGE_SENDER_DEVICE_INVALID: 403,
+      MESSAGE_SENDER_FINGERPRINT_MISMATCH: 409,
       MESSAGE_DEVICE_KEYS_REQUIRED: 409,
       MESSAGE_DEVICE_ID_COLLISION: 409,
       MESSAGE_DEVICE_SET_MISMATCH: 409,
@@ -523,6 +524,7 @@ router.post('/', protect, messageLimiter, async (req, res) => {
         req.body?.protocol !== undefined ||
         req.body?.envelopes !== undefined ||
         req.body?.senderDeviceId !== undefined ||
+        req.body?.senderKeyFingerprint !== undefined ||
         req.body?.senderDeviceKeySetVersion !== undefined ||
         req.body?.recipientDeviceKeySetVersion !== undefined) {
       return res.status(400).json({
