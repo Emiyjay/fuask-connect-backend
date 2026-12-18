@@ -8,13 +8,14 @@ const TimetableDocument = require('../models/TimetableDocument')
 const { protect, hasRole } = require('../middleware/auth')
 const { uploadField } = require('../middleware/upload')
 const { getDepartmentByCode } = require('../utils/validateMatric')
+const { hasDepartmentScope, hasFacultyScope } = require('../utils/adminScope')
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const LEVELS = ['100L', '200L', '300L', '400L', '500L', '600L']
 
 function requireTimetableManager(req, res, next) {
   if (!hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin')) return res.status(403).json({ success: false, error: 'Not authorized to manage timetables' })
-  if (hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') && (!req.user.deptCode || !req.user.facultyCode)) return res.status(403).json({ success: false, error: 'HOD department assignment is incomplete' })
+  if (hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') && (!hasDepartmentScope(req.user) || !hasFacultyScope(req.user))) return res.status(403).json({ success: false, error: 'HOD department assignment is incomplete' })
   next()
 }
 
@@ -25,12 +26,16 @@ function resolveDepartment(req, requestedDeptCode, res) {
   }
   const code = hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') ? req.user.deptCode : requestedDeptCode
   const department = getDepartmentByCode(code)
+  if (department && hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') && department.facultyCode !== req.user.facultyCode) {
+    res.status(403).json({ success: false, error: 'HOD department and faculty assignments do not match' })
+    return null
+  }
   if (!department) { res.status(400).json({ success: false, error: 'A valid department code is required' }); return null }
   return department
 }
 
 function canManageDepartment(req, deptCode) {
-  return hasRole(req.user, 'super_admin') || (hasRole(req.user, 'hod') && req.user.deptCode === deptCode)
+  return hasRole(req.user, 'super_admin') || (hasRole(req.user, 'hod') && hasDepartmentScope(req.user) && hasFacultyScope(req.user) && req.user.deptCode === deptCode && getDepartmentByCode(deptCode)?.facultyCode === req.user.facultyCode)
 }
 
 function validTime(value) {
