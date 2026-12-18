@@ -84,7 +84,7 @@ function validateV2MessageInput(input) {
     value: {
       encryptionVersion: 2,
       protocol: input.protocol,
-      receiverId: input.receiverId,
+      receiverId: input.receiverId.toLowerCase(),
       senderDeviceId: input.senderDeviceId,
       senderDeviceKeySetVersion: input.senderDeviceKeySetVersion,
       recipientDeviceKeySetVersion: input.recipientDeviceKeySetVersion,
