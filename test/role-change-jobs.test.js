@@ -63,6 +63,7 @@ function makeFixture(overrides = {}) {
     },
     createLeaseToken: () => overrides.leaseToken || 'lease-worker-a',
     async startSession() {
+      if (overrides.sessionError) throw overrides.sessionError
       return {
         async withTransaction(callback) {
           if (overrides.beforeTransaction) await overrides.beforeTransaction(job)
@@ -143,6 +144,19 @@ test('retry after transaction rollback applies the role exactly once', async () 
   assert.equal(fixture.user.tokenVersion, 3)
   assert.equal(auditAttempts, 2)
   assert.equal(fixture.job.activeUserId, undefined)
+})
+
+test('MongoDB session initialization failure marks the still-owned job retryable', async () => {
+  const fixture = makeFixture({ sessionError: new Error('MongoDB session unavailable') })
+  await assert.rejects(
+    executeRoleChangeJob(fixture.job._id, fixture.dependencies),
+    /MongoDB session unavailable/
+  )
+  assert.equal(fixture.job.status, 'failed')
+  assert.match(fixture.job.lastError, /MongoDB session unavailable/)
+  assert.equal(fixture.job.activeUserId, fixture.job.userId)
+  assert.equal(fixture.job.leaseToken, undefined)
+  assert.equal(fixture.user.role, 'lecturer')
 })
 
 test('a worker whose lease was reclaimed before transaction fencing cannot change the account', async () => {
