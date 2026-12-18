@@ -22,6 +22,7 @@ const { sendOTPEmail } = require('../utils/sendEmail')
 const { syncStudentGroups, syncStaffGroups } = require('../utils/groupSync')
 const { protect } = require('../middleware/auth')
 const { getDepartmentByCode } = require('../utils/validateMatric')
+const { isAllowedBrowserOrigin, setBrowserSession, clearBrowserSession, SESSION_COOKIE, parseCookies } = require('../utils/browserSession')
 
 
 function generateOTP() {
@@ -54,10 +55,20 @@ async function issuePasswordResetOTP(user) {
   await user.save()
 }
 
-function generateToken(user) {
-  return jwt.sign({ id: user._id, role: user.role, roles: user.roles?.length ? user.roles : [user.role], tokenVersion: user.tokenVersion }, process.env.JWT_SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN
-  })
+function generateToken(user, csrfToken) {
+  const payload = { id: user._id, role: user.role, roles: user.roles?.length ? user.roles : [user.role], tokenVersion: user.tokenVersion }
+  if (csrfToken) payload.csrfToken = csrfToken
+  return jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN })
+}
+
+function issueClientSession(req, res, user) {
+  if (isAllowedBrowserOrigin(req.headers.origin)) {
+    const csrfToken = crypto.randomBytes(32).toString('base64url')
+    const token = generateToken(user, csrfToken)
+    setBrowserSession(res, token, csrfToken)
+    return { csrfToken }
+  }
+  return { token: generateToken(user) }
 }
 
 router.post('/register/student', registrationLimiter, async (req, res) => {
@@ -353,12 +364,12 @@ router.post('/verify', verificationLimiter, async (req, res) => {
       await syncStaffGroups(account)
     }
 
-    const token = generateToken(account)
+    const session = issueClientSession(req, res, account)
 
     res.status(200).json({
       success: true,
       message: 'Account verified! Welcome to FUASK Connect.',
-      token,
+      ...session,
       data: {
         id: account._id,
         displayName: account.displayName,
@@ -461,12 +472,12 @@ router.post('/login', loginLimiter, async (req, res) => {
       console.error('Academic group sync failed during login:', syncError.message || syncError)
     }
 
-    const token = generateToken(user)
+    const session = issueClientSession(req, res, user)
 
     res.status(200).json({
       success: true,
       message: 'Login successful. Welcome back!',
-      token,
+      ...session,
       data: {
         id: user._id,
         displayName: user.displayName,
@@ -485,6 +496,7 @@ router.post('/logout', protect, async (req, res) => {
   try {
     req.user.tokenVersion += 1
     await req.user.save()
+    if (req.auth?.transport === 'cookie') clearBrowserSession(res)
     res.status(200).json({ success: true, message: 'Logged out from all devices' })
   } catch (error) {
     console.error(error)
@@ -605,6 +617,13 @@ router.patch('/fcm-token', protect, async (req, res) => {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to register push token' })
   }
+})
+
+router.get('/csrf', protect, async (req, res) => {
+  if (req.auth?.transport !== 'cookie' || typeof req.auth.token.csrfToken !== 'string') {
+    return res.status(404).json({ success: false, error: 'Browser session not found' })
+  }
+  return res.status(200).json({ success: true, csrfToken: req.auth.token.csrfToken })
 })
 
 router.get('/me', protect, async (req, res) => {
