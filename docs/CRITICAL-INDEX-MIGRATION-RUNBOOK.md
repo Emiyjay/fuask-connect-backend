@@ -4,7 +4,7 @@ Status: operational procedure for review; **not an authorization to change produ
 
 ## Scope
 
-This runbook covers five indexes required by timetable scheduling, exam scheduling, venue-conflict coordination, active role-change-job uniqueness, and device-key identity uniqueness:
+This runbook covers six indexes required by timetable scheduling, exam scheduling, venue-conflict coordination, active role-change-job uniqueness, device-key identity uniqueness, and per-user device-key-set revision fencing:
 
 | Collection | Index name | Key | Options |
 |---|---|---|---|
@@ -13,6 +13,7 @@ This runbook covers five indexes required by timetable scheduling, exam scheduli
 | `venueexamlocks` | `unique_venue_exam_lock` | `{ venueKey: 1, examDay: 1 }` | unique |
 | `rolechangejobs` | `activeUserId_1` | `{ activeUserId: 1 }` | unique, sparse |
 | `devicekeys` | `unique_user_device_key` | `{ userId: 1, deviceId: 1 }` | unique |
+| `devicekeysets` | `unique_device_key_set_user` | `{ userId: 1 }` | unique |
 
 Confirm the actual collection names from the connected database and the model mappings before running any command. If they differ from this table, stop and reconcile the runbook with the deployed schema.
 
@@ -44,7 +45,7 @@ Confirm the actual collection names from the connected database and the model ma
    npm run db:preflight-indexes
    ```
 
-   This command is read-only. It reports duplicate key groups and affected document counts. It uses sparse-index semantics for `activeUserId`; the three compound scheduling indexes and device-key identity index are treated as non-sparse.
+   This command is read-only. It reports duplicate key groups and affected document counts. It uses sparse-index semantics for `activeUserId`; the three compound scheduling indexes, device-key identity index, and device-key-set user index are treated as non-sparse.
 
 4. Save the command output in the approved change record without including credentials or personal account data.
 
@@ -54,7 +55,7 @@ Confirm the actual collection names from the connected database and the model ma
 
 Proceed only when all preflight checks are clear, the backup is verified, the target database is confirmed, and the change is approved.
 
-1. Pause or restrict writes that create/update timetable schedules, exam schedules, venue bookings, role-change jobs, and device-key registrations/revocations. Keep the application in a documented maintenance state.
+1. Pause or restrict writes that create/update timetable schedules, exam schedules, venue bookings, role-change jobs, and device-key registrations/revocations and device-key-set revision updates. Keep the application in a documented maintenance state.
 2. Connect with the approved database operator identity.
 3. Confirm the database name interactively:
 
@@ -92,6 +93,11 @@ Proceed only when all preflight checks are clear, the backup is verified, the ta
      { userId: 1, deviceId: 1 },
      { unique: true, name: "unique_user_device_key" }
    )
+
+   db.devicekeysets.createIndex(
+     { userId: 1 },
+     { unique: true, name: "unique_device_key_set_user" }
+   )
    ```
 
    Execute one index at a time. If any build fails, stop and investigate; do not continue to the next index blindly.
@@ -103,7 +109,7 @@ Proceed only when all preflight checks are clear, the backup is verified, the ta
    npm run db:verify-indexes
    ```
 
-7. Inspect `getIndexes()` for all five collections and retain evidence that key order and options match the expected definitions.
+7. Inspect `getIndexes()` for all six collections and retain evidence that key order and options match the expected definitions.
 8. Resume writes only after the operator and application owner confirm all checks pass.
 
 ## Phase C — Post-change validation
