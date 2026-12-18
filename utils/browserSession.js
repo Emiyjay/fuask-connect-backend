@@ -56,14 +56,11 @@ function clearBrowserSession(res) {
 }
 
 function verifyCsrfToken(decoded, suppliedToken) {
-  return typeof decoded?.csrfToken === 'string' &&
-    typeof suppliedToken === 'string' &&
-    suppliedToken.length >= 32 &&
-    decoded.csrfToken.length === suppliedToken.length &&
-    require('node:crypto').timingSafeEqual(
-      Buffer.from(decoded.csrfToken),
-      Buffer.from(suppliedToken)
-    )
+  if (typeof decoded?.csrfToken !== 'string' || typeof suppliedToken !== 'string') return false
+  const expected = Buffer.from(decoded.csrfToken)
+  const supplied = Buffer.from(suppliedToken)
+  return expected.length >= 32 && expected.length === supplied.length &&
+    require('node:crypto').timingSafeEqual(expected, supplied)
 }
 
 function isSafeMethod(method) {
