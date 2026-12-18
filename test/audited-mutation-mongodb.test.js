@@ -12,6 +12,9 @@ test('audited mutation MongoDB transaction integration', { skip: !uri }, async t
   const dbName = `fuask_audit_ci_${randomUUID().replace(/-/g, '')}`
   await mongoose.connect(uri, { dbName, serverSelectionTimeoutMS: 10000 })
   try {
+    // MongoDB transactions cannot create a new collection as part of a write.
+    // Ensure both collections exist before opening the transaction under test.
+    await Promise.all([Announcement.createCollection(), AuditLog.createCollection()])
     await t.test('announcement and audit record commit together', async () => {
       const actor = new mongoose.Types.ObjectId()
       const created = await runAuditedMutation(async session => {
