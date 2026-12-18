@@ -7,9 +7,12 @@ const Business = require('../models/Business')
 const Timetable = require('../models/Timetable')
 const Announcement = require('../models/Announcement')
 const { protect, hasRole } = require('../middleware/auth')
-const { syncStaffGroups } = require('../utils/groupSync')
 const { recordAudit } = require('../utils/audit')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
+const RoleChangeJob = require('../models/RoleChangeJob')
+const { executeRoleChangeJob } = require('../utils/roleChangeJobs')
+const { updateStudentAccountStatus } = require('../utils/studentAccountStatus')
+const { hasDepartmentScope, isWithinDepartmentScope } = require('../utils/adminScope')
 
 
 function canManageStatus(req, res, next) {
@@ -28,11 +31,15 @@ function onlySuperAdmin(req, res, next) {
 
 router.get('/audit', protect, async (req, res) => {
   try {
-    if (!['hod', 'dpr', 'dean'].includes(req.user.role) && !hasRole(req.user, 'super_admin')) {
+    if (!['hod', 'dpr', 'dean'].some(role => hasRole(req.user, role)) && !hasRole(req.user, 'super_admin')) {
       return res.status(403).json({ success: false, error: 'Not authorized to view audit logs' })
     }
     const AuditLog = require('../models/AuditLog')
-    const filter = req.user.role === 'hod' ? { 'metadata.deptCode': req.user.deptCode } : {}
+    const isGlobalAdmin = hasRole(req.user, 'super_admin') || hasRole(req.user, 'dpr') || hasRole(req.user, 'dean')
+    if (hasRole(req.user, 'hod') && !isGlobalAdmin && !hasDepartmentScope(req.user)) {
+      return res.status(403).json({ success: false, error: 'A valid department scope is required to view audit logs' })
+    }
+    const filter = hasRole(req.user, 'hod') && !isGlobalAdmin ? { 'metadata.deptCode': req.user.deptCode } : {}
     const logs = await AuditLog.find(filter)
       .populate('actor', 'displayName role department')
       .sort({ createdAt: -1 })
@@ -46,18 +53,22 @@ router.get('/audit', protect, async (req, res) => {
 
 router.get('/overview', protect, async (req, res) => {
   try {
-    if (!['hod', 'dpr', 'dean'].includes(req.user.role) && !hasRole(req.user, 'super_admin')) {
+    if (!['hod', 'dpr', 'dean'].some(role => hasRole(req.user, role)) && !hasRole(req.user, 'super_admin')) {
       return res.status(403).json({ success: false, error: 'Not authorized to view administrative statistics' })
     }
 
-    const base = req.user.role === 'hod' ? { deptCode: req.user.deptCode } : {}
+    const isGlobalAdmin = hasRole(req.user, 'super_admin') || hasRole(req.user, 'dpr') || hasRole(req.user, 'dean')
+    if (hasRole(req.user, 'hod') && !isGlobalAdmin && !hasDepartmentScope(req.user)) {
+      return res.status(403).json({ success: false, error: 'A valid department scope is required to view administrative statistics' })
+    }
+    const base = hasRole(req.user, 'hod') && !isGlobalAdmin ? { deptCode: req.user.deptCode } : {}
     const [users, activeUsers, businesses, pendingBusinesses, timetableEntries, announcements] = await Promise.all([
       User.countDocuments({ ...base }),
       User.countDocuments({ ...base, accountStatus: 'active' }),
       Business.countDocuments(),
       Business.countDocuments({ status: 'pending' }),
       Timetable.countDocuments(base),
-      Announcement.countDocuments(req.user.role === 'hod' ? { deptCode: req.user.deptCode } : {})
+      Announcement.countDocuments(hasRole(req.user, 'hod') && !isGlobalAdmin ? { deptCode: req.user.deptCode } : {})
     ])
 
     res.json({
@@ -77,6 +88,54 @@ router.get('/overview', protect, async (req, res) => {
   }
 })
 
+router.get('/role-changes', protect, onlySuperAdmin, async (req, res) => {
+  try {
+    const jobs = await RoleChangeJob.find({ status: { $in: ['pending', 'processing', 'failed'] } })
+      .populate('userId', 'displayName email role deptCode facultyCode')
+      .populate('requestedBy', 'displayName email')
+      .sort({ createdAt: 1 })
+      .limit(100)
+    res.json({ success: true, data: jobs })
+  } catch (error) {
+    console.error(error)
+    res.status(500).json({ success: false, error: 'Failed to load role-change recovery queue' })
+  }
+})
+
+router.patch('/role-changes/:jobId/retry', protect, onlySuperAdmin, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.jobId)) {
+      return res.status(400).json({ success: false, error: 'Invalid role-change job ID' })
+    }
+
+    await recordAudit({
+      actor: req.user._id,
+      action: 'user.role.change.retry.requested',
+      targetType: 'RoleChangeJob',
+      targetId: req.params.jobId
+    })
+
+    const result = await executeRoleChangeJob(req.params.jobId)
+    return res.json({
+      success: true,
+      message: 'Role change reconciled successfully',
+      data: {
+        jobId: result.job._id,
+        userId: result.user._id,
+        role: result.user.role,
+        status: result.job.status
+      }
+    })
+  } catch (error) {
+    console.error(error)
+    return res.status(503).json({
+      success: false,
+      error: 'Role-change recovery did not complete. Inspect the recovery queue before retrying.',
+      code: error.code || 'ROLE_CHANGE_RECOVERY_FAILED'
+    })
+  }
+})
+
 router.patch('/users/:id/status', protect, canManageStatus, async (req, res) => {
   try {
     const { accountStatus } = req.body
@@ -90,38 +149,33 @@ router.patch('/users/:id/status', protect, canManageStatus, async (req, res) => 
       return res.status(400).json({ success: false, error: 'Invalid user ID' })
     }
 
-    const targetUser = await User.findById(req.params.id)
-    if (!targetUser) {
-      return res.status(404).json({ success: false, error: 'User not found' })
-    }
+    const result = await updateStudentAccountStatus({
+      userId: req.params.id,
+      accountStatus,
+      actorId: req.user._id,
+      authorizeTarget: targetUser =>
+        !hasRole(req.user, 'hod') ||
+        hasRole(req.user, 'super_admin') ||
+        (hasDepartmentScope(req.user) && isWithinDepartmentScope(req.user, targetUser))
+    })
 
-    if (targetUser.role !== 'student') {
-      return res.status(403).json({ success: false, error: 'Only student accounts can have their account status managed here' })
-    }
-
-    if (req.user.role === 'hod' && targetUser.deptCode !== req.user.deptCode) {
-      return res.status(403).json({ success: false, error: 'You can only manage students in your own department' })
-    }
-
-    targetUser.accountStatus = accountStatus
-    targetUser.tokenVersion += 1
-    await targetUser.save()
-
-    await recordAudit({ actor: req.user._id, action: 'user.status.updated', targetType: 'User', targetId: targetUser._id, metadata: { accountStatus, deptCode: targetUser.deptCode } })
-
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
-      message: `Status updated to "${accountStatus}"`,
-      data: { id: targetUser._id, displayName: targetUser.displayName, accountStatus: targetUser.accountStatus }
+      message: `Status updated to "${result.accountStatus}"`,
+      data: result
     })
   } catch (error) {
+    if (error.status && error.code) {
+      return res.status(error.status).json({ success: false, error: error.message, code: error.code })
+    }
     console.error(error)
-    res.status(500).json({ success: false, error: 'Failed to update status' })
+    return res.status(500).json({ success: false, error: 'Failed to update status' })
   }
 })
 
 // SECURITY: this is the ONLY way a staff account can gain hod/dean/dpr/sug/super_admin authority
 router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => {
+  let roleChangeJobId = null
   try {
     const { role, deptCode, facultyCode } = req.body
     const allowedRoles = ['lecturer', 'hod', 'dean', 'sug', 'dpr']
@@ -181,41 +235,64 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
       targetUser.facultyCode = null
     }
 
-    targetUser.role = role
-    targetUser.roles = [role]
-    targetUser.tokenVersion += 1
-    await targetUser.save()
-
-    await syncStaffGroups(targetUser)
-
+    // Persist the request and durable recovery job before attempting synchronization.
     await recordAudit({
       actor: req.user._id,
-      action: 'user.role.updated',
+      action: 'user.role.change.requested',
       targetType: 'User',
       targetId: targetUser._id,
       metadata: {
-        role,
+        requestedRole: role,
         deptCode: targetUser.deptCode,
         facultyCode: targetUser.facultyCode
       }
     })
 
+    const job = await RoleChangeJob.create({
+      userId: targetUser._id,
+      activeUserId: targetUser._id,
+      requestedBy: req.user._id,
+      role,
+      deptCode: targetUser.deptCode || null,
+      facultyCode: targetUser.facultyCode || null,
+      department: targetUser.department || null,
+      faculty: targetUser.faculty || null,
+      status: 'pending'
+    })
+    roleChangeJobId = String(job._id)
+
+    const result = await executeRoleChangeJob(job._id)
+    const committedUser = result.user
+
     res.status(200).json({
       success: true,
-      message: `${targetUser.displayName} is now ${role}`,
+      message: `${committedUser.displayName} is now ${role}`,
       data: {
-        id: targetUser._id,
-        displayName: targetUser.displayName,
-        role: targetUser.role,
-        deptCode: targetUser.deptCode,
-        facultyCode: targetUser.facultyCode,
-        department: targetUser.department,
-        faculty: targetUser.faculty
+        id: committedUser._id,
+        displayName: committedUser.displayName,
+        role: committedUser.role,
+        deptCode: committedUser.deptCode,
+        facultyCode: committedUser.facultyCode,
+        department: committedUser.department,
+        faculty: committedUser.faculty
       }
     })
   } catch (error) {
     console.error(error)
-    res.status(500).json({ success: false, error: 'Failed to promote user' })
+    if (roleChangeJobId) {
+      return res.status(503).json({
+        success: false,
+        jobId: roleChangeJobId,
+        error: 'Role change requires reconciliation. The durable job has been retained; inspect the recovery queue before retrying.'
+      })
+    }
+    if (error && error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        error: 'This account already has an active role-change job. Inspect and reconcile that job before creating another.'
+      })
+    }
+    res.status(500).json({ success: false, error: 'Failed to create role-change recovery job' })
   }
 })
 

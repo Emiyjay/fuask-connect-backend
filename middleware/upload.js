@@ -1,5 +1,6 @@
 const multer = require('multer')
 const cloudinary = require('../config/cloudinary')
+const { discardUploadedAssets } = require('../utils/cloudinaryAssets')
 
 const memoryUpload = multer({
   storage: multer.memoryStorage(),
@@ -50,6 +51,8 @@ function uploadToCloudinary(folder) {
           return res.status(500).json({ success: false, error: 'File upload failed' })
         }
         req.file.path = result.secure_url
+        req.file.publicId = result.public_id
+        req.file.resourceType = result.resource_type
         next()
       }
     )
@@ -60,25 +63,32 @@ function uploadToCloudinary(folder) {
 function uploadMultipleToCloudinary(folder) {
   return async (req, res, next) => {
     if (!req.files || req.files.length === 0) return next()
-    try {
-      const uploads = await Promise.all(
-        req.files.map(file => new Promise((resolve, reject) => {
-          const stream = cloudinary.uploader.upload_stream(
-            { folder, resource_type: 'auto' },
-            (error, result) => {
-              if (error) return reject(error)
-              resolve({ url: result.secure_url, type: file.mimetype })
-            }
-          )
-          stream.end(file.buffer)
-        }))
-      )
-      req.uploadedFiles = uploads
-      next()
-    } catch (error) {
-      console.error(error)
-      res.status(500).json({ success: false, error: 'File upload failed' })
+    const outcomes = await Promise.allSettled(
+      req.files.map(file => new Promise((resolve, reject) => {
+        const stream = cloudinary.uploader.upload_stream(
+          { folder, resource_type: 'auto' },
+          (error, result) => {
+            if (error) return reject(error)
+            resolve({
+              url: result.secure_url,
+              type: file.mimetype,
+              publicId: result.public_id,
+              resourceType: result.resource_type
+            })
+          }
+        )
+        stream.end(file.buffer)
+      }))
+    )
+    const uploads = outcomes.filter(item => item.status === 'fulfilled').map(item => item.value)
+    const failed = outcomes.find(item => item.status === 'rejected')
+    if (failed) {
+      await discardUploadedAssets(uploads)
+      console.error(failed.reason)
+      return res.status(500).json({ success: false, error: 'File upload failed' })
     }
+    req.uploadedFiles = uploads
+    next()
   }
 }
 

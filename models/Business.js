@@ -9,6 +9,8 @@ const businessSchema = new mongoose.Schema({
   contactPhone: { type: String, required: true, trim: true, maxlength: 30 },
   contactWhatsapp: { type: String, default: null, trim: true, maxlength: 30 },
   imageUrl: { type: String, default: null },
+  publicId: { type: String, default: null, maxlength: 255 },
+  resourceType: { type: String, default: null, enum: ['image', 'video', 'raw', null] },
   status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
   rejectionReason: { type: String, default: null },
   verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },

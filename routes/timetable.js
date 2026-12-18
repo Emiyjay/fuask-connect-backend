@@ -5,7 +5,7 @@ const Timetable = require('../models/Timetable')
 const ExamSchedule = require('../models/ExamSchedule')
 const TimetableDocument = require('../models/TimetableDocument')
 const User = require('../models/User')
-const { protect } = require('../middleware/auth')
+const { protect, hasRole } = require('../middleware/auth')
 const { uploadField } = require('../middleware/upload')
 const { sendPushToMany } = require('../utils/sendPush')
 const { getEnrollmentYearForLevel } = require('../utils/academicSession')
@@ -13,7 +13,7 @@ const { getDepartmentByCode, isValidDepartmentFacultyPair } = require('../utils/
 const mongoose = require('mongoose')
 
 function isOwnDeptHOD(req, res, next) {
-  if (req.user.role !== 'hod') {
+  if (!hasRole(req.user, 'hod')) {
     return res.status(403).json({ success: false, error: 'Only an HOD can manage the timetable' })
   }
   if (req.body.deptCode && req.body.deptCode !== req.user.deptCode) {
@@ -25,10 +25,10 @@ function isOwnDeptHOD(req, res, next) {
 function canViewDepartment(req, deptCode) {
   const department = getDepartmentByCode(deptCode)
   if (!department) return false
-  if (['super_admin', 'dpr'].includes(req.user.role)) return true
-  if (req.user.role === 'hod') return req.user.deptCode === department.deptCode
-  if (req.user.role === 'dean') return req.user.facultyCode === department.facultyCode
-  if (req.user.role === 'student') return req.user.deptCode === department.deptCode
+  if (hasRole(req.user, 'super_admin') || hasRole(req.user, 'dpr')) return true
+  if (hasRole(req.user, 'hod')) return req.user.deptCode === department.deptCode
+  if (hasRole(req.user, 'dean')) return req.user.facultyCode === department.facultyCode
+  if (hasRole(req.user, 'student')) return req.user.deptCode === department.deptCode
   return false
 }
 
@@ -50,7 +50,7 @@ async function notifyLevelStudents(deptCode, level, title, body) {
 
 router.get('/mine', protect, async (req, res) => {
   try {
-    if (req.user.role !== 'student') {
+    if (!hasRole(req.user, 'student')) {
       return res.status(400).json({ success: false, error: 'This endpoint is for students. Staff should use /timetable/department/:deptCode' })
     }
     if (!req.user.level) {
@@ -126,7 +126,7 @@ router.delete('/:id', protect, async (req, res) => {
     if (!entry) {
       return res.status(404).json({ success: false, error: 'Timetable entry not found' })
     }
-    if (req.user.role !== 'hod' || entry.deptCode !== req.user.deptCode) {
+    if (!hasRole(req.user, 'hod') || entry.deptCode !== req.user.deptCode) {
       return res.status(403).json({ success: false, error: 'You can only remove classes from your own department' })
     }
 
@@ -140,7 +140,7 @@ router.delete('/:id', protect, async (req, res) => {
 
 router.post('/document', protect, ...uploadField('file', 'fuask-connect/timetables'), async (req, res) => {
   try {
-    if (req.user.role !== 'hod') {
+    if (!hasRole(req.user, 'hod')) {
       return res.status(403).json({ success: false, error: 'Only an HOD can upload the official timetable document' })
     }
     if (!req.file) {
@@ -172,7 +172,7 @@ router.post('/document', protect, ...uploadField('file', 'fuask-connect/timetabl
 
 router.get('/document/mine', protect, async (req, res) => {
   try {
-    if (req.user.role !== 'student') {
+    if (!hasRole(req.user, 'student')) {
       return res.status(400).json({ success: false, error: 'This endpoint is for students' })
     }
     if (!req.user.level) {
@@ -193,7 +193,7 @@ router.get('/document/mine', protect, async (req, res) => {
 
 router.get('/exams/mine', protect, async (req, res) => {
   try {
-    if (req.user.role !== 'student') {
+    if (!hasRole(req.user, 'student')) {
       return res.status(400).json({ success: false, error: 'This endpoint is for students' })
     }
     if (!req.user.level) {
@@ -264,7 +264,7 @@ router.delete('/exams/:id', protect, async (req, res) => {
     if (!exam) {
       return res.status(404).json({ success: false, error: 'Exam not found' })
     }
-    if (req.user.role !== 'hod' || exam.deptCode !== req.user.deptCode) {
+    if (!hasRole(req.user, 'hod') || exam.deptCode !== req.user.deptCode) {
       return res.status(403).json({ success: false, error: 'You can only remove exams from your own department' })
     }
 

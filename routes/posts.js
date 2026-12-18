@@ -5,50 +5,60 @@ const Post = require('../models/Post')
 const Comment = require('../models/Comment')
 const Group = require('../models/Group')
 const GroupMembership = require('../models/GroupMembership')
-const { protect } = require('../middleware/auth')
+const { protect, hasRole } = require('../middleware/auth')
 const { uploadFields } = require('../middleware/upload')
+const { discardUploadedAssets } = require('../utils/cloudinaryAssets')
 const { sendPushToMany } = require('../utils/sendPush')
+const { RESTRICTED_GROUP_TYPES, canManageGroup } = require('../utils/groupAuthorization')
 
-const RESTRICTED_GROUP_TYPES = ['school', 'faculty', 'department', 'sug']
-
-async function getGroupAccess(groupId, userId, userRole) {
+async function getGroupAccess(groupId, userId, user) {
   const group = await Group.findById(groupId)
   if (!group) return { group: null }
 
   const membership = await GroupMembership.findOne({ groupId, userId })
-  const isSuperAdmin = userRole === 'super_admin'
+  const isSuperAdmin = hasRole(user, 'super_admin')
 
   const canView = !!membership || isSuperAdmin || (group.type === 'club' && group.isPublic)
+  // Institutional group privileges are checked against the user's current account
+  // roles and matching faculty/department scope, not the membership record alone.
+  const hasCurrentGroupPrivilege = canManageGroup(user, group, membership)
   const canPost = !!membership && (
-    RESTRICTED_GROUP_TYPES.includes(group.type)
-      ? ['admin', 'oversight'].includes(membership.role)
-      : true
+    RESTRICTED_GROUP_TYPES.includes(group.type) ? hasCurrentGroupPrivilege : true
   )
-  const canModerate = isSuperAdmin || (membership && ['admin', 'oversight'].includes(membership.role))
+  const canModerate = isSuperAdmin || hasCurrentGroupPrivilege
 
   return { group, membership, canView, canPost, canModerate }
 }
 
 router.post('/', protect, ...uploadFields('media', 'fuask-connect/posts', 5), async (req, res) => {
+  let postPersisted = false
   try {
     const { groupId, content } = req.body
-    if (!groupId || !content || content.trim().length === 0) {
+    if (!groupId || typeof content !== 'string' || content.trim().length === 0) {
+      await discardUploadedAssets(req.uploadedFiles)
       return res.status(400).json({ success: false, error: 'groupId and content are required' })
     }
 
-    const { group, canPost } = await getGroupAccess(groupId, req.user._id, req.user.role)
+    const { group, canPost } = await getGroupAccess(groupId, req.user._id, req.user)
     if (!group) {
+      await discardUploadedAssets(req.uploadedFiles)
       return res.status(404).json({ success: false, error: 'Group not found' })
     }
     if (!canPost) {
+      await discardUploadedAssets(req.uploadedFiles)
       return res.status(403).json({ success: false, error: 'You are not authorized to post in this group' })
     }
 
-    const media = (req.uploadedFiles || []).map(f => ({ url: f.url, type: f.type }))
+    const media = (req.uploadedFiles || []).map(file => ({
+      url: file.url,
+      type: file.type,
+      publicId: file.publicId,
+      resourceType: file.resourceType
+    }))
 
     const post = await Post.create({ groupId, authorId: req.user._id, content: content.trim(), media })
+    postPersisted = true
 
-    // announcements (restricted group types) push-notify every member
     if (RESTRICTED_GROUP_TYPES.includes(group.type)) {
       const members = await GroupMembership.find({ groupId, userId: { $ne: req.user._id } })
         .populate('userId', 'fcmToken')
@@ -58,6 +68,7 @@ router.post('/', protect, ...uploadFields('media', 'fuask-connect/posts', 5), as
 
     res.status(201).json({ success: true, data: post })
   } catch (error) {
+    if (!postPersisted) await discardUploadedAssets(req.uploadedFiles)
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to create post' })
   }
@@ -65,7 +76,7 @@ router.post('/', protect, ...uploadFields('media', 'fuask-connect/posts', 5), as
 
 router.get('/group/:groupId', protect, async (req, res) => {
   try {
-    const { group, canView } = await getGroupAccess(req.params.groupId, req.user._id, req.user.role)
+    const { group, canView } = await getGroupAccess(req.params.groupId, req.user._id, req.user)
     if (!group) {
       return res.status(404).json({ success: false, error: 'Group not found' })
     }
@@ -110,7 +121,7 @@ router.get('/:id', protect, async (req, res) => {
       return res.status(404).json({ success: false, error: 'Post not found' })
     }
 
-    const { canView } = await getGroupAccess(post.groupId, req.user._id, req.user.role)
+    const { canView } = await getGroupAccess(post.groupId, req.user._id, req.user)
     if (!canView) {
       return res.status(403).json({ success: false, error: 'You do not have access to this post' })
     }
@@ -142,7 +153,7 @@ router.delete('/:id', protect, async (req, res) => {
     }
 
     const isAuthor = post.authorId.toString() === req.user._id.toString()
-    const { canModerate } = await getGroupAccess(post.groupId, req.user._id, req.user.role)
+    const { canModerate } = await getGroupAccess(post.groupId, req.user._id, req.user)
 
     if (!isAuthor && !canModerate) {
       return res.status(403).json({ success: false, error: 'You cannot delete this post' })
@@ -153,6 +164,7 @@ router.delete('/:id', protect, async (req, res) => {
 
     await Comment.deleteMany({ postId: post._id })
     await Post.deleteOne({ _id: post._id })
+    await discardUploadedAssets(post.media)
 
     res.status(200).json({ success: true, message: 'Post deleted' })
   } catch (error) {
@@ -168,7 +180,7 @@ router.patch('/:id/pin', protect, async (req, res) => {
       return res.status(404).json({ success: false, error: 'Post not found' })
     }
 
-    const { canModerate } = await getGroupAccess(post.groupId, req.user._id, req.user.role)
+    const { canModerate } = await getGroupAccess(post.groupId, req.user._id, req.user)
     if (!canModerate) {
       return res.status(403).json({ success: false, error: 'Only a group admin can pin or unpin a post' })
     }
@@ -190,7 +202,7 @@ router.post('/:id/like', protect, async (req, res) => {
       return res.status(404).json({ success: false, error: 'Post not found' })
     }
 
-    const { canView } = await getGroupAccess(post.groupId, req.user._id, req.user.role)
+    const { canView } = await getGroupAccess(post.groupId, req.user._id, req.user)
     if (!canView) {
       return res.status(403).json({ success: false, error: 'You do not have access to this post' })
     }
@@ -222,7 +234,7 @@ router.post('/:id/comments', protect, async (req, res) => {
       return res.status(404).json({ success: false, error: 'Post not found' })
     }
 
-    const { canView } = await getGroupAccess(post.groupId, req.user._id, req.user.role)
+    const { canView } = await getGroupAccess(post.groupId, req.user._id, req.user)
     if (!canView) {
       return res.status(403).json({ success: false, error: 'You do not have access to this post' })
     }
@@ -244,7 +256,7 @@ router.get('/:id/comments', protect, async (req, res) => {
       return res.status(404).json({ success: false, error: 'Post not found' })
     }
 
-    const { canView } = await getGroupAccess(post.groupId, req.user._id, req.user.role)
+    const { canView } = await getGroupAccess(post.groupId, req.user._id, req.user)
     if (!canView) {
       return res.status(403).json({ success: false, error: 'You do not have access to this post' })
     }
@@ -277,7 +289,7 @@ router.delete('/comments/:commentId', protect, async (req, res) => {
 
     const post = await Post.findById(comment.postId)
     const isAuthor = comment.authorId.toString() === req.user._id.toString()
-    const { canModerate } = post ? await getGroupAccess(post.groupId, req.user._id, req.user.role) : { canModerate: false }
+    const { canModerate } = post ? await getGroupAccess(post.groupId, req.user._id, req.user) : { canModerate: false }
 
     if (!isAuthor && !canModerate) {
       return res.status(403).json({ success: false, error: 'You cannot delete this comment' })

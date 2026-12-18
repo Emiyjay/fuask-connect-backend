@@ -1,20 +1,32 @@
 const express = require('express')
+const mongoose = require('mongoose')
 const router = express.Router()
 
 const Business = require('../models/Business')
 const { uploadField } = require('../middleware/upload')
 const { protect, hasRole } = require('../middleware/auth')
 const { recordAudit } = require('../utils/audit')
+const { runAuditedMutation } = require('../utils/runAuditedMutation')
+const cloudinary = require('../config/cloudinary')
+
+async function discardUploadedAsset(file) {
+  if (!file?.publicId) return
+  try {
+    await cloudinary.uploader.destroy(file.publicId, { resource_type: file.resourceType || 'image' })
+  } catch (error) {
+    console.error('Uncommitted marketplace image cleanup failed', error)
+  }
+}
 
 function canVerifyBusiness(req, res, next) {
-  if (req.user.role !== 'dpr' && !hasRole(req.user, 'super_admin')) {
+  if (!hasRole(req.user, 'dpr') && !hasRole(req.user, 'super_admin')) {
     return res.status(403).json({ success: false, error: 'Not authorized to verify businesses' })
   }
   next()
 }
 
 function canManagePromotion(req, res, next) {
-  if (!['dpr', 'super_admin'].includes(req.user.role)) {
+  if (!hasRole(req.user, 'dpr') && !hasRole(req.user, 'super_admin')) {
     return res.status(403).json({ success: false, error: 'Not authorized to manage marketplace promotion' })
   }
   next()
@@ -23,20 +35,43 @@ function canManagePromotion(req, res, next) {
 router.post('/businesses', protect, ...uploadField('image', 'fuask-connect/businesses'), async (req, res) => {
   try {
     const { name, description, category, location, contactPhone, contactWhatsapp } = req.body
-
-    if (!name || !description || !location || !contactPhone) {
-      return res.status(400).json({ success: false, error: 'name, description, location, and contactPhone are required' })
+    const requiredText = [name, description, location, contactPhone]
+    if (requiredText.some(value => typeof value !== 'string' || !value.trim())) {
+      await discardUploadedAsset(req.file)
+      return res.status(400).json({ success: false, error: 'name, description, location, and contactPhone are required text fields' })
+    }
+    if (name.trim().length > 80 || description.trim().length > 500 ||
+        location.trim().length > 160 || contactPhone.trim().length > 30 ||
+        (category !== undefined && (typeof category !== 'string' || category.trim().length > 40)) ||
+        (contactWhatsapp !== undefined && contactWhatsapp !== null &&
+          (typeof contactWhatsapp !== 'string' || contactWhatsapp.trim().length > 30))) {
+      await discardUploadedAsset(req.file)
+      return res.status(400).json({ success: false, error: 'One or more business fields exceed their permitted length or type' })
     }
 
-    const business = await Business.create({
-      submittedBy: req.user._id,
-      name: String(name).trim(),
-      description: String(description).trim(),
-      category: category ? String(category).trim() : 'other',
-      location: String(location).trim(),
-      contactPhone: String(contactPhone).trim(),
-      contactWhatsapp: contactWhatsapp ? String(contactWhatsapp).trim() : null,
-      imageUrl: req.file ? req.file.path : null
+    const business = await runAuditedMutation(async session => {
+      const [created] = await Business.create([{
+        submittedBy: req.user._id,
+        name: name.trim(),
+        description: description.trim(),
+        category: category ? category.trim() : 'other',
+        location: location.trim(),
+        contactPhone: contactPhone.trim(),
+        contactWhatsapp: contactWhatsapp ? contactWhatsapp.trim() : null,
+        imageUrl: req.file ? req.file.path : null,
+        publicId: req.file?.publicId || null,
+        resourceType: req.file?.resourceType || null
+      }], { session })
+      return {
+        result: created,
+        audit: {
+          actor: req.user._id,
+          action: 'business.submitted',
+          targetType: 'Business',
+          targetId: created._id,
+          metadata: { category: created.category, hasImage: Boolean(req.file) }
+        }
+      }
     })
 
     res.status(201).json({
@@ -45,6 +80,7 @@ router.post('/businesses', protect, ...uploadField('image', 'fuask-connect/busin
       data: business
     })
   } catch (error) {
+    await discardUploadedAsset(req.file)
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to submit business' })
   }
@@ -88,59 +124,121 @@ router.get('/businesses/admin/pending', protect, canVerifyBusiness, async (req, 
 })
 
 router.patch('/businesses/:id/verify', protect, canVerifyBusiness, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ success: false, error: 'Invalid business ID' })
+  }
+  const { decision, rejectionReason } = req.body
+  if (!['approved', 'rejected'].includes(decision)) {
+    return res.status(400).json({ success: false, error: 'decision must be "approved" or "rejected"' })
+  }
+  if (decision === 'rejected' && rejectionReason !== undefined &&
+      (typeof rejectionReason !== 'string' || rejectionReason.trim().length > 500)) {
+    return res.status(400).json({ success: false, error: 'rejectionReason must be text no longer than 500 characters' })
+  }
+
+  let session
+  let business
   try {
-    const { decision, rejectionReason } = req.body
-    if (!['approved', 'rejected'].includes(decision)) {
-      return res.status(400).json({ success: false, error: 'decision must be "approved" or "rejected"' })
-    }
+    session = await mongoose.startSession()
+    await session.withTransaction(async () => {
+      business = await Business.findById(req.params.id).session(session)
+      if (!business) {
+        const error = new Error('Business not found')
+        error.statusCode = 404
+        throw error
+      }
 
-    const business = await Business.findById(req.params.id)
-    if (!business) {
-      return res.status(404).json({ success: false, error: 'Business not found' })
-    }
+      await recordAudit({
+        actor: req.user._id,
+        action: 'business.verification.change.requested',
+        targetType: 'Business',
+        targetId: business._id,
+        metadata: { decision }
+      }, { session })
 
-    business.status = decision
-    business.verifiedBy = req.user._id
-    business.verifiedAt = decision === 'approved' ? new Date() : null
-    business.rejectionReason = decision === 'rejected' ? (rejectionReason || 'Not specified') : null
-    await business.save()
+      business.status = decision
+      business.verifiedBy = req.user._id
+      business.verifiedAt = decision === 'approved' ? new Date() : null
+      business.rejectionReason = decision === 'rejected' ? ((rejectionReason || '').trim() || 'Not specified') : null
+      await business.save({ session })
 
-    await recordAudit({ actor: req.user._id, action: 'business.verification.updated', targetType: 'Business', targetId: business._id, metadata: { decision, status: business.status } })
-
+      await recordAudit({
+        actor: req.user._id,
+        action: 'business.verification.updated',
+        targetType: 'Business',
+        targetId: business._id,
+        metadata: { decision, status: business.status }
+      }, { session })
+    })
     res.status(200).json({ success: true, message: 'Business ' + decision, data: business })
   } catch (error) {
+    if (error.statusCode === 404) return res.status(404).json({ success: false, error: error.message })
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to verify business' })
+  } finally {
+    if (session) await session.endSession().catch(error => console.error('Failed to close marketplace transaction session', error))
   }
 })
 
 router.patch('/businesses/:id/feature', protect, canManagePromotion, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ success: false, error: 'Invalid business ID' })
+  }
+  const { enabled, days } = req.body
+  if (typeof enabled !== 'boolean') {
+    return res.status(400).json({ success: false, error: 'enabled must be a boolean' })
+  }
+  let duration = null
+  if (enabled) {
+    duration = Number(days)
+    if (!Number.isInteger(duration) || duration < 1 || duration > 30) {
+      return res.status(400).json({ success: false, error: 'days must be an integer from 1 to 30' })
+    }
+  }
+
+  let session
+  let business
   try {
-    const { enabled, days } = req.body
-
-    const business = await Business.findById(req.params.id)
-    if (!business) {
-      return res.status(404).json({ success: false, error: 'Business not found' })
-    }
-    if (business.status !== 'approved') {
-      return res.status(400).json({ success: false, error: 'Only approved businesses can be featured' })
-    }
-
-    if (enabled === true) {
-      const duration = Number(days)
-      if (!Number.isInteger(duration) || duration < 1 || duration > 30) {
-        return res.status(400).json({ success: false, error: 'days must be an integer from 1 to 30' })
+    session = await mongoose.startSession()
+    await session.withTransaction(async () => {
+      business = await Business.findById(req.params.id).session(session)
+      if (!business) {
+        const error = new Error('Business not found')
+        error.statusCode = 404
+        throw error
       }
-      business.promotionTier = 'featured'
-      business.featuredUntil = new Date(Date.now() + duration * 24 * 60 * 60 * 1000)
-    } else {
-      business.promotionTier = 'free'
-      business.featuredUntil = null
-    }
+      if (business.status !== 'approved') {
+        const error = new Error('Only approved businesses can be featured')
+        error.statusCode = 400
+        throw error
+      }
 
-    await business.save()
+      const requestedPromotion = enabled ? 'featured' : 'free'
+      await recordAudit({
+        actor: req.user._id,
+        action: 'business.promotion.change.requested',
+        targetType: 'Business',
+        targetId: business._id,
+        metadata: { promotionTier: requestedPromotion, requestedDays: duration }
+      }, { session })
 
-    await recordAudit({ actor: req.user._id, action: 'business.promotion.updated', targetType: 'Business', targetId: business._id, metadata: { promotionTier: business.promotionTier, featuredUntil: business.featuredUntil } })
+      if (enabled) {
+        business.promotionTier = 'featured'
+        business.featuredUntil = new Date(Date.now() + duration * 24 * 60 * 60 * 1000)
+      } else {
+        business.promotionTier = 'free'
+        business.featuredUntil = null
+      }
+      await business.save({ session })
+
+      await recordAudit({
+        actor: req.user._id,
+        action: 'business.promotion.updated',
+        targetType: 'Business',
+        targetId: business._id,
+        metadata: { promotionTier: business.promotionTier, featuredUntil: business.featuredUntil }
+      }, { session })
+    })
 
     res.status(200).json({
       success: true,
@@ -148,8 +246,13 @@ router.patch('/businesses/:id/feature', protect, canManagePromotion, async (req,
       data: business
     })
   } catch (error) {
+    if ([400, 404].includes(error.statusCode)) {
+      return res.status(error.statusCode).json({ success: false, error: error.message })
+    }
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to update marketplace promotion' })
+  } finally {
+    if (session) await session.endSession().catch(error => console.error('Failed to close marketplace transaction session', error))
   }
 })
 
@@ -161,7 +264,7 @@ router.get('/businesses/:id', protect, async (req, res) => {
     }
 
     const isOwner = business.submittedBy.toString() === req.user._id.toString()
-    const isAdmin = req.user.role === 'dpr' || hasRole(req.user, 'super_admin')
+    const isAdmin = hasRole(req.user, 'dpr') || hasRole(req.user, 'super_admin')
 
     if (business.status !== 'approved' && !isOwner && !isAdmin) {
       return res.status(403).json({ success: false, error: 'This business has not been verified yet' })

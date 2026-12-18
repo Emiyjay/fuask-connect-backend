@@ -5,6 +5,8 @@ const materialSchema = new mongoose.Schema({
   courseCode: { type: String, default: null, uppercase: true, trim: true },
   fileUrl: { type: String, required: true },
   fileType: { type: String, default: null },
+  publicId: { type: String, default: null, maxlength: 255 },
+  resourceType: { type: String, default: null, enum: ['image', 'video', 'raw', null] },
   department: { type: String, default: null },
   isPrivate: { type: Boolean, default: true },
   scope: { type: String, enum: ['general', 'cohort'], default: 'general' },
