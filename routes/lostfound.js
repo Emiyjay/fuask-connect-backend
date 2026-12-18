@@ -91,7 +91,7 @@ router.delete('/:id', protect, async (req, res) => {
     if (!item) {
       return res.status(404).json({ success: false, error: 'Item not found' })
     }
-    if (item.reporterId.toString() !== req.user._id.toString() && req.user.role !== 'super_admin') {
+    if (item.reporterId.toString() !== req.user._id.toString() && !hasRole(req.user, 'super_admin')) {
       return res.status(403).json({ success: false, error: 'You can only delete your own posts' })
     }
 
