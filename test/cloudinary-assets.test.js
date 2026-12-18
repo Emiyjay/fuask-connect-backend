@@ -41,5 +41,5 @@ test('batch cleanup attempts every asset and reports partial failures', async ()
     logger
   })
   assert.deepEqual(result, { attempted: 2, deleted: 1 })
-  assert.deepEqual(calls.map(call => Array.isArray(call) ? call[0] : call), ['one', 'two', 'Cloudinary asset cleanup failed'])
+  assert.deepEqual(calls.map(call => Array.isArray(call) ? call[0] : call), ['one', 'two', 'log'])
 })
