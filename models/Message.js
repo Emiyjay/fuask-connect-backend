@@ -12,8 +12,8 @@ const messageSchema = new mongoose.Schema({
   receiverId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   // ciphertext is encrypted for the receiver; senderCiphertext lets the sender
   // decrypt their own history without giving the server plaintext.
-  ciphertext: { type: String, required: true },
-  nonce: { type: String, required: true },
+  ciphertext: { type: String, required: function () { return this.encryptionVersion !== 2 } },
+  nonce: { type: String, required: function () { return this.encryptionVersion !== 2 } },
   senderCiphertext: { type: String, default: null },
   senderNonce: { type: String, default: null },
   isRead: { type: Boolean, default: false },
