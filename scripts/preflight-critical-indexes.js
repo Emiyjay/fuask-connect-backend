@@ -5,6 +5,7 @@ const TimetableScheduleLock = require('../models/TimetableScheduleLock')
 const ExamScheduleLock = require('../models/ExamScheduleLock')
 const VenueExamLock = require('../models/VenueExamLock')
 const RoleChangeJob = require('../models/RoleChangeJob')
+const DeviceKey = require('../models/DeviceKey')
 
 const checks = [
   {
@@ -27,6 +28,11 @@ const checks = [
     model: RoleChangeJob,
     fields: ['activeUserId'],
     sparse: true
+  },
+  {
+    label: 'user device key identity',
+    model: DeviceKey,
+    fields: ['userId', 'deviceId']
   }
 ]
 
