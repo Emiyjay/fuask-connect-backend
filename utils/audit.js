@@ -6,8 +6,11 @@ async function recordAudit(event, options = {}) {
   }
 
   try {
-    const audit = new AuditLog(event)
-    return await audit.save(options.session ? { session: options.session } : undefined)
+    if (options.session) {
+      const audit = new AuditLog(event)
+      return await audit.save({ session: options.session })
+    }
+    return await AuditLog.create(event)
   } catch (cause) {
     // Do not silently convert an audit persistence failure into success.
     const error = new Error('Required audit event could not be persisted')
