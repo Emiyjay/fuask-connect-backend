@@ -7,7 +7,7 @@ const { protect, hasRole } = require('../middleware/auth')
 const { recordAudit } = require('../utils/audit')
 
 function canVerifyBusiness(req, res, next) {
-  if (req.user.role !== 'dpr' && !hasRole(req.user, 'super_admin')) {
+  if (!hasRole(req.user, 'dpr') && !hasRole(req.user, 'super_admin')) {
     return res.status(403).json({ success: false, error: 'Not authorized to verify businesses' })
   }
   next()
@@ -178,7 +178,7 @@ router.get('/businesses/:id', protect, async (req, res) => {
     }
 
     const isOwner = business.submittedBy.toString() === req.user._id.toString()
-    const isAdmin = req.user.role === 'dpr' || hasRole(req.user, 'super_admin')
+    const isAdmin = hasRole(req.user, 'dpr') || hasRole(req.user, 'super_admin')
 
     if (business.status !== 'approved' && !isOwner && !isAdmin) {
       return res.status(403).json({ success: false, error: 'This business has not been verified yet' })
