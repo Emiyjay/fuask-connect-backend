@@ -184,4 +184,13 @@ test('route authorization boundaries reject cross-scope and unauthorized request
     role: 'dean', facultyCode: 'CPC'
   })
   assert.equal(ordinaryStudentAdminDenied.status, 403)
+
+  const ordinaryStudentRecoveryQueueDenied = await requestRoute('../routes/admin', cseStudent, 'GET', '/role-changes')
+  assert.equal(ordinaryStudentRecoveryQueueDenied.status, 403)
+
+  const ordinaryStudentRecoveryRetryDenied = await requestRoute('../routes/admin', cseStudent, 'PATCH', '/role-changes/not-an-object-id/retry')
+  assert.equal(ordinaryStudentRecoveryRetryDenied.status, 403)
+
+  const superAdminRecoveryInvalidId = await requestRoute('../routes/admin', superAdmin, 'PATCH', '/role-changes/not-an-object-id/retry')
+  assert.equal(superAdminRecoveryInvalidId.status, 400)
 })
