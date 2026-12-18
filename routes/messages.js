@@ -7,9 +7,12 @@ const Message = require('../models/Message')
 const User = require('../models/User')
 const Report = require('../models/Report')
 const Block = require('../models/Block')
+const DeviceKey = require('../models/DeviceKey')
 const { protect, hasRole } = require('../middleware/auth')
 const { sendPushNotification } = require('../utils/sendPush')
 const { normalizeLegacyPublicKey } = require('../utils/legacyPublicKey')
+const { validateDeviceKeyInput } = require('../utils/deviceKeyInput')
+const { recordAudit } = require('../utils/audit')
 
 const messageLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -75,6 +78,123 @@ router.put('/public-key', protect, async (req, res) => {
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to save public key' })
+  }
+})
+
+
+router.post('/device-keys', protect, async (req, res) => {
+  const validation = validateDeviceKeyInput(req.body)
+  if (!validation.ok) {
+    return res.status(400).json({ success: false, error: validation.error })
+  }
+
+  const key = validation.value
+  let session
+
+  try {
+    session = await mongoose.startSession()
+    let registered
+
+    await session.withTransaction(async () => {
+      const existing = await DeviceKey.findOne({
+        userId: req.user._id,
+        deviceId: key.deviceId
+      }).session(session)
+
+      if (existing) {
+        if (
+          existing.protocol !== key.protocol ||
+          existing.publicKey !== key.publicKey ||
+          existing.fingerprint !== key.fingerprint
+        ) {
+          const conflict = new Error('A different key is already registered for this device. Use the verified key-rotation process.')
+          conflict.code = 'DEVICE_KEY_CONFLICT'
+          throw conflict
+        }
+        if (existing.status !== 'active') {
+          const revoked = new Error('This device key has been revoked and cannot be reactivated.')
+          revoked.code = 'DEVICE_KEY_REVOKED'
+          throw revoked
+        }
+        registered = existing
+        return
+      }
+
+      const [created] = await DeviceKey.create([{
+        userId: req.user._id,
+        ...key
+      }], { session })
+
+      await recordAudit({
+        actor: req.user._id,
+        action: 'messaging.device_key.registered',
+        targetType: 'DeviceKey',
+        targetId: created._id,
+        metadata: {
+          deviceId: key.deviceId,
+          protocol: key.protocol,
+          fingerprint: key.fingerprint
+        },
+        ipAddress: req.ip
+      }, { session })
+
+      registered = created
+    })
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        deviceId: registered.deviceId,
+        protocol: registered.protocol,
+        publicKey: registered.publicKey,
+        fingerprint: registered.fingerprint,
+        status: registered.status,
+        label: registered.label,
+        createdAt: registered.createdAt
+      }
+    })
+  } catch (error) {
+    if (error.code === 'DEVICE_KEY_CONFLICT' || error.code === 'DEVICE_KEY_REVOKED') {
+      return res.status(409).json({ success: false, error: error.message })
+    }
+
+    // Concurrent first registration may win the unique index race.
+    if (error.code === 11000) {
+      try {
+        const existing = await DeviceKey.findOne({
+          userId: req.user._id,
+          deviceId: key.deviceId
+        })
+        if (
+          existing &&
+          existing.status === 'active' &&
+          existing.protocol === key.protocol &&
+          existing.publicKey === key.publicKey &&
+          existing.fingerprint === key.fingerprint
+        ) {
+          return res.status(200).json({
+            success: true,
+            data: {
+              deviceId: existing.deviceId,
+              protocol: existing.protocol,
+              publicKey: existing.publicKey,
+              fingerprint: existing.fingerprint,
+              status: existing.status,
+              label: existing.label,
+              createdAt: existing.createdAt
+            }
+          })
+        }
+        return res.status(409).json({ success: false, error: 'A different or revoked key already exists for this device.' })
+      } catch (lookupError) {
+        console.error(lookupError)
+      }
+    }
+
+    console.error(error)
+    return res.status(500).json({ success: false, error: 'Device key registration could not be completed' })
+  } finally {
+    if (session) await session.endSession()
   }
 })
 
