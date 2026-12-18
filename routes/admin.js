@@ -12,6 +12,7 @@ const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatr
 const RoleChangeJob = require('../models/RoleChangeJob')
 const { executeRoleChangeJob } = require('../utils/roleChangeJobs')
 const { updateStudentAccountStatus } = require('../utils/studentAccountStatus')
+const { hasDepartmentScope, isWithinDepartmentScope } = require('../utils/adminScope')
 
 
 function canManageStatus(req, res, next) {
@@ -35,6 +36,9 @@ router.get('/audit', protect, async (req, res) => {
     }
     const AuditLog = require('../models/AuditLog')
     const isGlobalAdmin = hasRole(req.user, 'super_admin') || hasRole(req.user, 'dpr') || hasRole(req.user, 'dean')
+    if (hasRole(req.user, 'hod') && !isGlobalAdmin && !hasDepartmentScope(req.user)) {
+      return res.status(403).json({ success: false, error: 'A valid department scope is required to view audit logs' })
+    }
     const filter = hasRole(req.user, 'hod') && !isGlobalAdmin ? { 'metadata.deptCode': req.user.deptCode } : {}
     const logs = await AuditLog.find(filter)
       .populate('actor', 'displayName role department')
@@ -54,6 +58,9 @@ router.get('/overview', protect, async (req, res) => {
     }
 
     const isGlobalAdmin = hasRole(req.user, 'super_admin') || hasRole(req.user, 'dpr') || hasRole(req.user, 'dean')
+    if (hasRole(req.user, 'hod') && !isGlobalAdmin && !hasDepartmentScope(req.user)) {
+      return res.status(403).json({ success: false, error: 'A valid department scope is required to view administrative statistics' })
+    }
     const base = hasRole(req.user, 'hod') && !isGlobalAdmin ? { deptCode: req.user.deptCode } : {}
     const [users, activeUsers, businesses, pendingBusinesses, timetableEntries, announcements] = await Promise.all([
       User.countDocuments({ ...base }),
@@ -149,7 +156,7 @@ router.patch('/users/:id/status', protect, canManageStatus, async (req, res) => 
       authorizeTarget: targetUser =>
         !hasRole(req.user, 'hod') ||
         hasRole(req.user, 'super_admin') ||
-        targetUser.deptCode === req.user.deptCode
+        (hasDepartmentScope(req.user) && isWithinDepartmentScope(req.user, targetUser))
     })
 
     return res.status(200).json({
