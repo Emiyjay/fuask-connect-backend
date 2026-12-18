@@ -14,23 +14,23 @@ const LEVELS = ['100L', '200L', '300L', '400L', '500L', '600L']
 
 function requireTimetableManager(req, res, next) {
   if (!hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin')) return res.status(403).json({ success: false, error: 'Not authorized to manage timetables' })
-  if (req.user.role === 'hod' && (!req.user.deptCode || !req.user.facultyCode)) return res.status(403).json({ success: false, error: 'HOD department assignment is incomplete' })
+  if (hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') && (!req.user.deptCode || !req.user.facultyCode)) return res.status(403).json({ success: false, error: 'HOD department assignment is incomplete' })
   next()
 }
 
 function resolveDepartment(req, requestedDeptCode, res) {
-  if (req.user.role === 'hod' && requestedDeptCode && requestedDeptCode !== req.user.deptCode) {
+  if (hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') && requestedDeptCode && requestedDeptCode !== req.user.deptCode) {
     res.status(403).json({ success: false, error: 'HODs can only manage their assigned department' })
     return null
   }
-  const code = req.user.role === 'hod' ? req.user.deptCode : requestedDeptCode
+  const code = hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') ? req.user.deptCode : requestedDeptCode
   const department = getDepartmentByCode(code)
   if (!department) { res.status(400).json({ success: false, error: 'A valid department code is required' }); return null }
   return department
 }
 
 function canManageDepartment(req, deptCode) {
-  return hasRole(req.user, 'super_admin') || (req.user.role === 'hod' && req.user.deptCode === deptCode)
+  return hasRole(req.user, 'super_admin') || (hasRole(req.user, 'hod') && req.user.deptCode === deptCode)
 }
 
 function validTime(value) {
@@ -82,8 +82,8 @@ router.use(protect, requireTimetableManager)
 
 router.get('/overview', async (req, res) => {
   try {
-    const department = req.user.role === 'hod' ? resolveDepartment(req, req.user.deptCode, res) : (req.query.deptCode ? resolveDepartment(req, req.query.deptCode, res) : null)
-    if (req.user.role === 'hod' && !department) return
+    const department = hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') ? resolveDepartment(req, req.user.deptCode, res) : (req.query.deptCode ? resolveDepartment(req, req.query.deptCode, res) : null)
+    if (hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') && !department) return
     const filter = department ? { deptCode: department.deptCode } : {}
     const [classes, exams, documents] = await Promise.all([
       Timetable.find(filter).sort({ level: 1, dayOfWeek: 1, startTime: 1 }),
