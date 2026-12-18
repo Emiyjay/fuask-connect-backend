@@ -17,3 +17,61 @@ test('assignment generation rejects non-course and mismatched source groups', ()
   assert.equal(canGenerateAssignmentGroups({ role: 'super_admin' }, null, 'CYB201'), false)
   assert.equal(canGenerateAssignmentGroups(null, courseGroup, 'CYB201'), false)
 })
+
+const {
+  hasCurrentInstitutionalGroupPrivilege,
+  canManageGroup
+} = require('../utils/groupAuthorization')
+
+test('institutional group privileges require a matching current account role and scope', () => {
+  const department = { type: 'department', deptCode: 'CSE' }
+  const staleHodMembership = { role: 'admin' }
+
+  assert.equal(hasCurrentInstitutionalGroupPrivilege(
+    { role: 'hod', deptCode: 'CSE' }, department, staleHodMembership
+  ), true)
+  assert.equal(hasCurrentInstitutionalGroupPrivilege(
+    { role: 'student', deptCode: 'CSE' }, department, staleHodMembership
+  ), false)
+  assert.equal(hasCurrentInstitutionalGroupPrivilege(
+    { role: 'hod', deptCode: 'SE' }, department, staleHodMembership
+  ), false)
+  assert.equal(hasCurrentInstitutionalGroupPrivilege(
+    { role: 'hod', deptCode: 'CSE', roles: ['student'] }, department, staleHodMembership
+  ), true)
+})
+
+test('faculty oversight, school administration and SUG administration are role-bound', () => {
+  assert.equal(hasCurrentInstitutionalGroupPrivilege(
+    { role: 'dean', facultyCode: 'CPC' },
+    { type: 'faculty', facultyCode: 'CPC' },
+    { role: 'oversight' }
+  ), true)
+  assert.equal(hasCurrentInstitutionalGroupPrivilege(
+    { role: 'dean', facultyCode: 'MED' },
+    { type: 'faculty', facultyCode: 'CPC' },
+    { role: 'oversight' }
+  ), false)
+  assert.equal(hasCurrentInstitutionalGroupPrivilege(
+    { role: 'dpr' }, { type: 'school' }, { role: 'admin' }
+  ), true)
+  assert.equal(hasCurrentInstitutionalGroupPrivilege(
+    { role: 'student' }, { type: 'school' }, { role: 'admin' }
+  ), false)
+  assert.equal(hasCurrentInstitutionalGroupPrivilege(
+    { role: 'sug' }, { type: 'sug' }, { role: 'admin' }
+  ), true)
+})
+
+test('institutional group moderator access cannot be granted by stale membership alone', () => {
+  assert.equal(canManageGroup(
+    { role: 'student' },
+    { type: 'department', deptCode: 'CSE' },
+    { role: 'admin' }
+  ), false)
+  assert.equal(canManageGroup(
+    { role: 'student' },
+    { type: 'study' },
+    { role: 'admin' }
+  ), true)
+})
