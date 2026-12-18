@@ -118,7 +118,8 @@ async function syncStaffGroups(user, options = {}) {
 
   const schoolGroup = await findOrCreateGroup(
     { type: 'school' },
-    { type: 'school', name: 'FUASK Campus-Wide' }
+    { type: 'school', name: 'FUASK Campus-Wide' },
+    session
   )
   const isSuperAdmin = user.role === 'super_admin' || (Array.isArray(user.roles) && user.roles.includes('super_admin'))
   const isDpr = user.role === 'dpr' || (Array.isArray(user.roles) && user.roles.includes('dpr'))
@@ -139,13 +140,14 @@ async function syncStaffGroups(user, options = {}) {
   }
 
   if (['dean', 'hod', 'lecturer'].includes(user.role)) {
-    const facultyGroup = await findOrCreateFacultyGroup(user, schoolGroup)
+    const facultyGroup = await findOrCreateFacultyGroup(user, schoolGroup, session)
     await joinGroup(user._id, facultyGroup._id, user.role === 'dean' ? 'oversight' : 'member', session)
 
     if (user.role === 'hod' || user.role === 'lecturer') {
       const deptGroup = await findOrCreateGroup(
         { type: 'department', deptCode: user.deptCode },
-        { type: 'department', deptCode: user.deptCode, facultyCode: user.facultyCode, name: user.department, parentGroupId: facultyGroup._id }
+        { type: 'department', deptCode: user.deptCode, facultyCode: user.facultyCode, name: user.department, parentGroupId: facultyGroup._id },
+        session
       )
       await joinGroup(user._id, deptGroup._id, user.role === 'hod' ? 'admin' : 'member', session)
     }
