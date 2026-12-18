@@ -25,6 +25,20 @@ test('critical index duplicate preflight MongoDB integration', { skip: !uri }, a
       assert.equal(result.affectedDocuments, 2)
     })
 
+
+    await t.test('detects duplicate null-like keys in non-sparse compound indexes', async () => {
+      await collection.deleteMany({})
+      await collection.insertMany([
+        { deptCode: 'CSE', level: '200L' },
+        { deptCode: 'CSE', level: '200L' },
+        { deptCode: 'CSE', level: '300L' }
+      ])
+
+      const result = await countDuplicateGroups(collection, ['deptCode', 'level', 'dayOfWeek'])
+      assert.equal(result.duplicateGroups, 1)
+      assert.equal(result.affectedDocuments, 2)
+    })
+
     await t.test('ignores documents missing sparse-index fields', async () => {
       await collection.deleteMany({})
       await collection.insertMany([
@@ -33,7 +47,7 @@ test('critical index duplicate preflight MongoDB integration', { skip: !uri }, a
         { status: 'completed' }
       ])
 
-      const result = await countDuplicateGroups(collection, ['activeUserId'])
+      const result = await countDuplicateGroups(collection, ['activeUserId'], { sparse: true })
       assert.equal(result.duplicateGroups, 0)
       assert.equal(result.affectedDocuments, 0)
     })
