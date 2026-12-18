@@ -50,6 +50,7 @@ test('version 2 message send enforces ownership, complete key set and revision f
     protocol: 'nacl-box-v1',
     receiverId: recipientId.toString(),
     senderDeviceId,
+    senderKeyFingerprint: senderFingerprint,
     senderDeviceKeySetVersion: 1,
     recipientDeviceKeySetVersion: 1,
     envelopes: [
@@ -120,7 +121,15 @@ test('version 2 message send enforces ownership, complete key set and revision f
       assert.match((await response.json()).error, /device-key set changed/i)
     })
 
-    await t.test('rejects a mismatched key fingerprint', async () => {
+    await t.test('rejects a mismatched sender-device fingerprint', async () => {
+      const body = requestBody()
+      body.senderKeyFingerprint = 'c'.repeat(64)
+      const response = await send(body)
+      assert.equal(response.status, 409)
+      assert.match((await response.json()).error, /sender device fingerprint/i)
+    })
+
+    await t.test('rejects a mismatched recipient envelope fingerprint', async () => {
       const body = requestBody()
       body.envelopes[1].keyFingerprint = 'c'.repeat(64)
       const response = await send(body)
