@@ -11,6 +11,7 @@ const { recordAudit } = require('../utils/audit')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
 const RoleChangeJob = require('../models/RoleChangeJob')
 const { executeRoleChangeJob } = require('../utils/roleChangeJobs')
+const { updateStudentAccountStatus } = require('../utils/studentAccountStatus')
 
 
 function canManageStatus(req, res, next) {
@@ -141,42 +142,27 @@ router.patch('/users/:id/status', protect, canManageStatus, async (req, res) => 
       return res.status(400).json({ success: false, error: 'Invalid user ID' })
     }
 
-    const targetUser = await User.findById(req.params.id)
-    if (!targetUser) {
-      return res.status(404).json({ success: false, error: 'User not found' })
-    }
-
-    if (targetUser.role !== 'student') {
-      return res.status(403).json({ success: false, error: 'Only student accounts can have their account status managed here' })
-    }
-
-    if (hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') && targetUser.deptCode !== req.user.deptCode) {
-      return res.status(403).json({ success: false, error: 'You can only manage students in your own department' })
-    }
-
-    // Persist the intent before changing account access; the completion event follows the save.
-    await recordAudit({
-      actor: req.user._id,
-      action: 'user.status.change.requested',
-      targetType: 'User',
-      targetId: targetUser._id,
-      metadata: { accountStatus, deptCode: targetUser.deptCode }
+    const result = await updateStudentAccountStatus({
+      userId: req.params.id,
+      accountStatus,
+      actorId: req.user._id,
+      authorizeTarget: targetUser =>
+        !hasRole(req.user, 'hod') ||
+        hasRole(req.user, 'super_admin') ||
+        targetUser.deptCode === req.user.deptCode
     })
 
-    targetUser.accountStatus = accountStatus
-    targetUser.tokenVersion += 1
-    await targetUser.save()
-
-    await recordAudit({ actor: req.user._id, action: 'user.status.updated', targetType: 'User', targetId: targetUser._id, metadata: { accountStatus, deptCode: targetUser.deptCode } })
-
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
-      message: `Status updated to "${accountStatus}"`,
-      data: { id: targetUser._id, displayName: targetUser.displayName, accountStatus: targetUser.accountStatus }
+      message: `Status updated to "${result.accountStatus}"`,
+      data: result
     })
   } catch (error) {
+    if (error.status && error.code) {
+      return res.status(error.status).json({ success: false, error: error.message, code: error.code })
+    }
     console.error(error)
-    res.status(500).json({ success: false, error: 'Failed to update status' })
+    return res.status(500).json({ success: false, error: 'Failed to update status' })
   }
 })
 
