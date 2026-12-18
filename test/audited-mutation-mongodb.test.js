@@ -18,7 +18,9 @@ test('audited mutation MongoDB transaction integration', { skip: !uri }, async t
     await Promise.all([Announcement.createCollection(), AuditLog.createCollection(), Business.createCollection()])
     await t.test('announcement and audit record commit together', async () => {
       const actor = new mongoose.Types.ObjectId()
-      const created = await runAuditedMutation(async session => {
+      let created
+      try {
+        created = await runAuditedMutation(async session => {
         const [announcement] = await Announcement.create([{
           title: 'Integration test announcement',
           body: 'Transaction success case',
@@ -35,7 +37,10 @@ test('audited mutation MongoDB transaction integration', { skip: !uri }, async t
             metadata: { audience: 'all' }
           }
         }
-      })
+        })
+      } catch (error) {
+        assert.fail(`Audited announcement transaction failed: ${error.cause?.message || error.message}`)
+      }
 
       assert.ok(await Announcement.findById(created._id))
       assert.equal(await AuditLog.countDocuments({ targetId: created._id, action: 'announcement.created' }), 1)
