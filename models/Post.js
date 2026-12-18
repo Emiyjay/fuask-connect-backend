@@ -6,7 +6,9 @@ const postSchema = new mongoose.Schema({
   content: { type: String, required: true, trim: true },
   media: [{
     url: { type: String, required: true },
-    type: { type: String, default: null }
+    type: { type: String, default: null },
+    publicId: { type: String, default: null, maxlength: 255 },
+    resourceType: { type: String, default: null, enum: ['image', 'video', 'raw', null] }
   }],
   likes: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   isPinned: { type: Boolean, default: false }
