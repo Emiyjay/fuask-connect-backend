@@ -72,7 +72,8 @@ test('version 2 message send enforces ownership, complete key set and revision f
     ])
     await DeviceKey.create([
       { userId: senderId, deviceId: senderDeviceId, protocol: 'nacl-box-v1', publicKey: Buffer.alloc(32, 3).toString('base64'), fingerprint: senderFingerprint },
-      { userId: recipientId, deviceId: recipientDeviceId, protocol: 'nacl-box-v1', publicKey: Buffer.alloc(32, 4).toString('base64'), fingerprint: recipientFingerprint }
+      { userId: recipientId, deviceId: recipientDeviceId, protocol: 'nacl-box-v1', publicKey: Buffer.alloc(32, 4).toString('base64'), fingerprint: recipientFingerprint },
+      { userId: recipientId, deviceId: 'recipient_old_device', protocol: 'nacl-box-v1', publicKey: Buffer.alloc(32, 6).toString('base64'), fingerprint: 'd'.repeat(64), status: 'revoked', revokedAt: now }
     ])
     await DeviceKeySet.create([
       { userId: senderId, revision: 1, fence: 0 },
@@ -95,6 +96,12 @@ test('version 2 message send enforces ownership, complete key set and revision f
       assert.equal(recipientBody.data[0].deviceId, recipientDeviceId)
       assert.equal(recipientBody.data[0].fingerprint, recipientFingerprint)
       assert.equal(Object.hasOwn(recipientBody.data[0], 'status'), false)
+
+      const historyResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/messages/device-keys/user/${recipientId}?includeRevoked=true`)
+      const historyBody = await historyResponse.json()
+      assert.equal(historyResponse.status, 200)
+      assert.equal(historyBody.count, 2)
+      assert.equal(historyBody.data.find(key => key.deviceId === 'recipient_old_device').status, 'revoked')
     })
 
     await t.test('accepts complete envelopes for current active device sets', async () => {
