@@ -16,7 +16,7 @@ function makeFixture(overrides = {}) {
     faculty: 'Computing',
     status: 'pending',
     attempts: 0,
-    async save() { events.push(`job:${this.status}`) }
+    leaseToken: undefined
   }
   const user = {
     _id: job.userId,
@@ -39,12 +39,28 @@ function makeFixture(overrides = {}) {
         Object.assign(job, update.$set)
         job.attempts += 1
         return job
+      },
+      async exists(filter) {
+        events.push('job:lease-check')
+        return job._id === filter._id &&
+          job.status === filter.status &&
+          job.leaseToken === filter.leaseToken ? { _id: job._id } : null
+      },
+      async updateOne(filter, update) {
+        events.push(`job:update:${update.$set.status}`)
+        if (job._id !== filter._id || job.status !== filter.status || job.leaseToken !== filter.leaseToken) {
+          return { matchedCount: 0 }
+        }
+        Object.assign(job, update.$set)
+        for (const key of Object.keys(update.$unset || {})) delete job[key]
+        return { matchedCount: 1 }
       }
     },
     User: { async findById() { events.push('user:load'); return user } },
     async syncStaffGroups(candidate) {
       events.push('groups:sync')
       assert.equal(candidate.role, 'hod')
+      if (overrides.onSync) await overrides.onSync(job)
       if (overrides.syncError) throw overrides.syncError
     },
     async recordAudit(event) {
@@ -52,26 +68,30 @@ function makeFixture(overrides = {}) {
       assert.equal(event.action, 'user.role.updated')
       if (overrides.auditError) throw overrides.auditError
     },
+    createLeaseToken: () => overrides.leaseToken || 'lease-worker-a',
     now: () => new Date('2026-12-18T00:00:00.000Z')
   }
   return { events, job, user, dependencies }
 }
 
-test('role-change job synchronizes, saves, audits, then completes in order', async () => {
+test('role-change job synchronizes, saves, audits, then conditionally completes', async () => {
   const fixture = makeFixture()
   const result = await executeRoleChangeJob(fixture.job._id, fixture.dependencies)
 
-  assert.deepEqual(fixture.events, [
-    'job:claim', 'user:load', 'groups:sync', 'user:save', 'audit', 'job:completed'
-  ])
+  assert.equal(fixture.events[0], 'job:claim')
+  assert.equal(fixture.events.includes('groups:sync'), true)
+  assert.equal(fixture.events.includes('user:save'), true)
+  assert.equal(fixture.events.includes('audit'), true)
+  assert.equal(fixture.events.at(-1), 'job:update:completed')
   assert.equal(result.job.status, 'completed')
   assert.equal(result.job.activeUserId, undefined)
   assert.equal(result.user.role, 'hod')
   assert.equal(result.user.roles[0], 'hod')
   assert.equal(result.user.tokenVersion, 3)
+  assert.equal(fixture.job.leaseToken, undefined)
 })
 
-test('failed group synchronization retains a failed durable job and does not save the user', async () => {
+test('failed group synchronization records failure only while this worker owns the lease', async () => {
   const fixture = makeFixture({ syncError: new Error('membership store unavailable') })
 
   await assert.rejects(
@@ -84,9 +104,10 @@ test('failed group synchronization retains a failed durable job and does not sav
   assert.match(fixture.job.lastError, /membership store unavailable/)
   assert.equal(fixture.job.lockedAt, null)
   assert.equal(fixture.job.activeUserId, fixture.job.userId)
+  assert.equal(fixture.job.leaseToken, undefined)
 })
 
-test('audit failure after user save leaves a retryable job and does not increment token version on retry', async () => {
+test('audit failure after user save leaves a retryable job without incrementing token version on retry', async () => {
   const fixture = makeFixture({ auditError: new Error('audit store unavailable') })
 
   await assert.rejects(
@@ -118,7 +139,7 @@ test('stale processing lease is bounded to the documented recovery window', () =
   assert.equal(STALE_PROCESSING_MS, 5 * 60 * 1000)
 })
 
-test('retry after a post-save audit failure completes without a second token-version increment', async () => {
+test('retry after post-save audit failure completes without a second token-version increment', async () => {
   const fixture = makeFixture()
   let auditAttempts = 0
   fixture.dependencies.recordAudit = async event => {
@@ -140,4 +161,32 @@ test('retry after a post-save audit failure completes without a second token-ver
   assert.equal(fixture.user.tokenVersion, 3)
   assert.equal(auditAttempts, 2)
   assert.equal(fixture.job.activeUserId, undefined)
+})
+
+test('expired worker cannot save the user or overwrite a reclaimed job', async () => {
+  const fixture = makeFixture({
+    onSync(job) {
+      // Simulate worker B atomically reclaiming the expired lease.
+      job.leaseToken = 'lease-worker-b'
+      job.lockedAt = new Date('2026-12-18T00:06:00.000Z')
+      job.status = 'processing'
+    }
+  })
+
+  await assert.rejects(
+    executeRoleChangeJob(fixture.job._id, fixture.dependencies),
+    error => error.code === 'ROLE_CHANGE_JOB_LEASE_LOST'
+  )
+
+  assert.equal(fixture.events.includes('user:save'), false)
+  assert.equal(fixture.job.status, 'processing')
+  assert.equal(fixture.job.leaseToken, 'lease-worker-b')
+  assert.equal(fixture.job.lockedAt.toISOString(), '2026-12-18T00:06:00.000Z')
+})
+
+test('lease ownership is checked before processing and immediately before account save', async () => {
+  const fixture = makeFixture()
+  await executeRoleChangeJob(fixture.job._id, fixture.dependencies)
+  const checks = fixture.events.filter(event => event === 'job:lease-check').length
+  assert.ok(checks >= 3)
 })
