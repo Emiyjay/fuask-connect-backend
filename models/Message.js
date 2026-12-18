@@ -21,7 +21,8 @@ const messageSchema = new mongoose.Schema({
   encryptionVersion: { type: Number, enum: [2] },
   protocol: { type: String, enum: ['nacl-box-v1'] },
   senderDeviceId: { type: String, minlength: 16, maxlength: 128 },
-  deviceKeySetVersion: { type: Number, min: 1 },
+  senderDeviceKeySetVersion: { type: Number, min: 1 },
+  recipientDeviceKeySetVersion: { type: Number, min: 1 },
   envelopes: {
     type: [envelopeSchema],
     default: undefined,
@@ -37,7 +38,8 @@ messageSchema.pre('validate', function validateEncryptionVersion(next) {
   const hasV2Field = this.encryptionVersion !== undefined ||
     this.protocol !== undefined ||
     this.senderDeviceId !== undefined ||
-    this.deviceKeySetVersion !== undefined ||
+    this.senderDeviceKeySetVersion !== undefined ||
+    this.recipientDeviceKeySetVersion !== undefined ||
     this.envelopes !== undefined
 
   if (this.encryptionVersion === undefined && hasV2Field) {
@@ -45,7 +47,7 @@ messageSchema.pre('validate', function validateEncryptionVersion(next) {
   }
 
   if (this.encryptionVersion === 2) {
-    if (!this.protocol || !this.senderDeviceId || !this.deviceKeySetVersion ||
+    if (!this.protocol || !this.senderDeviceId || !this.senderDeviceKeySetVersion || !this.recipientDeviceKeySetVersion ||
         !Array.isArray(this.envelopes) || this.envelopes.length < 2) {
       return next(new Error('Incomplete version 2 message envelope'))
     }
