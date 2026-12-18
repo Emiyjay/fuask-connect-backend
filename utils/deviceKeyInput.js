@@ -28,6 +28,9 @@ function validateDeviceKeyInput(input) {
 
   const fingerprint = crypto
     .createHash('sha256')
+    .update('FUASK-DEVICE-KEY\0', 'utf8')
+    .update(protocol, 'utf8')
+    .update('\0', 'utf8')
     .update(Buffer.from(normalizedPublicKey, 'base64'))
     .digest('hex')
 
