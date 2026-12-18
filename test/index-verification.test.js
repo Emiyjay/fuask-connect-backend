@@ -4,7 +4,7 @@ const { indexMatches, verifyIndexDefinitions } = require('../utils/indexVerifica
 
 test('critical index verification accepts exact unique index definitions', () => {
   const expected = {
-    collection: 'venueschedu locks',
+    collection: 'venueexamlocks',
     name: 'unique_venue_exam_lock',
     key: { venueKey: 1, examDay: 1 },
     unique: true
