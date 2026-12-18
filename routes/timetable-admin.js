@@ -3,6 +3,7 @@ const mongoose = require('mongoose')
 const router = express.Router()
 
 const Timetable = require('../models/Timetable')
+const { runAuditedMutation } = require('../utils/runAuditedMutation')
 const ExamSchedule = require('../models/ExamSchedule')
 const TimetableDocument = require('../models/TimetableDocument')
 const { protect, hasRole } = require('../middleware/auth')
@@ -113,18 +114,33 @@ router.post('/classes', async (req, res) => {
       return res.status(409).json({ success: false, error: 'This class overlaps another class for the selected level.' })
     }
 
-    const entry = await Timetable.create({
-      deptCode: department.deptCode,
-      facultyCode: department.facultyCode,
-      level,
-      courseCode: courseCode.trim().toUpperCase(),
-      courseTitle: courseTitle.trim(),
-      dayOfWeek,
-      startTime,
-      endTime,
-      venue: venue.trim(),
-      lecturerName: typeof lecturerName === 'string' ? lecturerName.trim() : '',
-      createdBy: req.user._id
+    const entry = await runAuditedMutation(async session => {
+      const conflict = await Timetable.exists({
+        deptCode: department.deptCode, level, dayOfWeek,
+        startTime: { $lt: endTime }, endTime: { $gt: startTime }
+      }).session(session)
+      if (conflict) {
+        const error = new Error('This class overlaps another class for the selected level.')
+        error.status = 409
+        throw error
+      }
+      const [created] = await Timetable.create([{
+        deptCode: department.deptCode,
+        facultyCode: department.facultyCode,
+        level,
+        courseCode: courseCode.trim().toUpperCase(),
+        courseTitle: courseTitle.trim(),
+        dayOfWeek,
+        startTime,
+        endTime,
+        venue: venue.trim(),
+        lecturerName: typeof lecturerName === 'string' ? lecturerName.trim() : '',
+        createdBy: req.user._id
+      }], { session })
+      return {
+        result: created,
+        audit: { actor: req.user._id, action: 'timetable.class.created', targetType: 'Timetable', targetId: created._id, metadata: { deptCode: department.deptCode, level, courseCode: created.courseCode } }
+      }
     })
     res.status(201).json({ success: true, message: 'Class published to the department timetable', data: entry })
   } catch (error) {
@@ -165,8 +181,14 @@ router.patch('/classes/:id', async (req, res) => {
     entry.courseTitle = entry.courseTitle.trim()
     entry.venue = entry.venue.trim()
     if (typeof entry.lecturerName !== 'string') entry.lecturerName = ''
-    await entry.save()
-    res.json({ success: true, data: entry })
+    const updated = await runAuditedMutation(async session => {
+      await entry.save({ session })
+      return {
+        result: entry,
+        audit: { actor: req.user._id, action: 'timetable.class.updated', targetType: 'Timetable', targetId: entry._id, metadata: { deptCode: entry.deptCode, level: entry.level, courseCode: entry.courseCode } }
+      }
+    })
+    res.json({ success: true, data: updated })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to update class' })
@@ -180,7 +202,13 @@ router.delete('/classes/:id', async (req, res) => {
     }
     const entry = await Timetable.findById(req.params.id)
     if (!entry || !canManageDepartment(req, entry.deptCode)) return res.status(404).json({ success: false, error: 'Class not found in an authorized department' })
-    await Timetable.deleteOne({ _id: entry._id })
+    await runAuditedMutation(async session => {
+      await Timetable.deleteOne({ _id: entry._id }, { session })
+      return {
+        result: true,
+        audit: { actor: req.user._id, action: 'timetable.class.deleted', targetType: 'Timetable', targetId: entry._id, metadata: { deptCode: entry.deptCode, level: entry.level, courseCode: entry.courseCode } }
+      }
+    })
     res.json({ success: true, message: 'Class removed' })
   } catch (error) {
     console.error(error)
@@ -206,17 +234,23 @@ router.post('/exams', async (req, res) => {
     const date = new Date(examDate)
     if (Number.isNaN(date.getTime())) return res.status(400).json({ success: false, error: 'Invalid exam date' })
 
-    const exam = await ExamSchedule.create({
-      deptCode: department.deptCode,
-      facultyCode: department.facultyCode,
-      level,
-      courseCode: courseCode.trim().toUpperCase(),
-      courseTitle: courseTitle.trim(),
-      examDate: date,
-      startTime,
-      endTime,
-      venue: venue.trim(),
-      createdBy: req.user._id
+    const exam = await runAuditedMutation(async session => {
+      const [created] = await ExamSchedule.create([{
+        deptCode: department.deptCode,
+        facultyCode: department.facultyCode,
+        level,
+        courseCode: courseCode.trim().toUpperCase(),
+        courseTitle: courseTitle.trim(),
+        examDate: date,
+        startTime,
+        endTime,
+        venue: venue.trim(),
+        createdBy: req.user._id
+      }], { session })
+      return {
+        result: created,
+        audit: { actor: req.user._id, action: 'timetable.exam.created', targetType: 'ExamSchedule', targetId: created._id, metadata: { deptCode: department.deptCode, level, courseCode: created.courseCode, examDate: date.toISOString() } }
+      }
     })
     res.status(201).json({ success: true, data: exam })
   } catch (error) {
@@ -232,7 +266,13 @@ router.delete('/exams/:id', async (req, res) => {
     }
     const exam = await ExamSchedule.findById(req.params.id)
     if (!exam || !canManageDepartment(req, exam.deptCode)) return res.status(404).json({ success: false, error: 'Exam not found in an authorized department' })
-    await ExamSchedule.deleteOne({ _id: exam._id })
+    await runAuditedMutation(async session => {
+      await ExamSchedule.deleteOne({ _id: exam._id }, { session })
+      return {
+        result: true,
+        audit: { actor: req.user._id, action: 'timetable.exam.deleted', targetType: 'ExamSchedule', targetId: exam._id, metadata: { deptCode: exam.deptCode, level: exam.level, courseCode: exam.courseCode } }
+      }
+    })
     res.json({ success: true, message: 'Exam removed' })
   } catch (error) {
     console.error(error)
