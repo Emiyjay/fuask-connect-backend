@@ -9,6 +9,7 @@ require('dotenv').config()
 
 const connectDB = require('./config/db')
 const sanitizeBody = require('./middleware/sanitize')
+const { getAllowedOrigins } = require('./utils/browserSession')
 const app = express()
 
 app.set('trust proxy', 1)
@@ -17,12 +18,15 @@ app.use(helmet())
 app.use(express.json({ limit: '10mb' }))
 app.use(sanitizeBody)
 
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:8081').split(',')
+const allowedOrigins = getAllowedOrigins()
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin || allowedOrigins.includes(origin)) callback(null, true)
     else callback(new Error('Not allowed by CORS'))
-  }
+  },
+  credentials: true,
+  methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token']
 }))
 
 const globalLimiter = rateLimit({

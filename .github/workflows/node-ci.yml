@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - security/hardening-phase-1
+      - security/browser-cookie-session
   pull_request:
     branches:
       - '**'
