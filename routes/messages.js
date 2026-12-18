@@ -435,9 +435,15 @@ router.post('/v2', protect, messageLimiter, async (req, res) => {
 
       const senderKeys = activeKeys.filter(key => key.userId.toString() === senderId.toString())
       const recipientKeys = activeKeys.filter(key => key.userId.toString() === input.receiverId)
-      if (!senderKeys.some(key => key.deviceId === input.senderDeviceId)) {
+      const senderDeviceKey = senderKeys.find(key => key.deviceId === input.senderDeviceId)
+      if (!senderDeviceKey) {
         const error = new Error('Sender device is not registered and active')
         error.code = 'MESSAGE_SENDER_DEVICE_INVALID'
+        throw error
+      }
+      if (senderDeviceKey.fingerprint !== input.senderKeyFingerprint) {
+        const error = new Error('Sender device fingerprint does not match its registered key')
+        error.code = 'MESSAGE_SENDER_FINGERPRINT_MISMATCH'
         throw error
       }
       if (!senderKeys.length || !recipientKeys.length) {
@@ -475,6 +481,7 @@ router.post('/v2', protect, messageLimiter, async (req, res) => {
         encryptionVersion: 2,
         protocol: input.protocol,
         senderDeviceId: input.senderDeviceId,
+        senderKeyFingerprint: input.senderKeyFingerprint,
         senderDeviceKeySetVersion: input.senderDeviceKeySetVersion,
         recipientDeviceKeySetVersion: input.recipientDeviceKeySetVersion,
         envelopes: input.envelopes
