@@ -26,4 +26,21 @@ async function incrementDeviceKeySetRevision(userId, session) {
   return state.revision
 }
 
-module.exports = { incrementDeviceKeySetRevision }
+async function acquireDeviceKeySetFence(userId, expectedRevision, session) {
+  if (!userId || !Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !session) {
+    throw new TypeError('userId, positive expected revision and active session are required')
+  }
+  const result = await DeviceKeySet.updateOne(
+    { userId, revision: expectedRevision },
+    { $inc: { fence: 1 } },
+    { session }
+  )
+  if (result.modifiedCount !== 1) {
+    const error = new Error('Device-key set changed; refresh device keys and retry')
+    error.code = 'DEVICE_KEY_SET_STALE'
+    throw error
+  }
+  return true
+}
+
+module.exports = { incrementDeviceKeySetRevision, acquireDeviceKeySetFence }
