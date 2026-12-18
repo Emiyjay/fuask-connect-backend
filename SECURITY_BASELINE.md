@@ -57,3 +57,14 @@ Record actor, action, target, outcome, timestamp, request correlation ID and sou
 ## Explicit non-goals
 
 No dark-web interaction, credential harvesting, exploitation of third-party systems, custom cryptographic primitives, or claims of being unhackable. All security testing must be authorized and scoped.
+
+## Privileged role-change recovery
+
+- Staff role changes are recorded as durable `RoleChangeJob` documents before group synchronization begins.
+- Jobs retain the target account, requested role and institutional scope, requesting administrator, attempt count, status and bounded failure detail.
+- The recovery queue is visible only to super-admin accounts; retry requests are audited.
+- A job is claimable while pending/failed, or after a processing lease has been stale for at least five minutes. Atomic job claiming prevents two workers from processing the same live lease concurrently.
+- One active role-change job per account is enforced through a sparse unique index on `activeUserId`; the field is released only after successful reconciliation. Production index creation must be verified before relying on this database constraint.
+- Synchronization is idempotent and precedes account-role persistence. Institutional group authorization independently validates the current account role and scope.
+- If group synchronization fails, the account role is not committed and the job remains failed for authorized retry. If the account save succeeds but audit or job completion fails, retry checks whether the requested role and scope are already applied to avoid incrementing the token version again.
+- This workflow is not a MongoDB multi-document transaction. Operators must inspect failed/stale jobs and audit evidence; no automatic background worker is assumed.
