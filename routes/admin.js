@@ -10,8 +10,8 @@ const { protect, hasRole } = require('../middleware/auth')
 const { syncStaffGroups } = require('../utils/groupSync')
 const { recordAudit } = require('../utils/audit')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
-const { replacePrimaryRole } = require('../utils/roleAssignment')
-const { synchronizeBeforeRoleCommit } = require('../utils/roleLifecycle')
+const RoleChangeJob = require('../models/RoleChangeJob')
+const { executeRoleChangeJob } = require('../utils/roleChangeJobs')
 
 
 function canManageStatus(req, res, next) {
@@ -81,6 +81,54 @@ router.get('/overview', protect, async (req, res) => {
   }
 })
 
+router.get('/role-changes', protect, onlySuperAdmin, async (req, res) => {
+  try {
+    const jobs = await RoleChangeJob.find({ status: { $in: ['pending', 'processing', 'failed'] } })
+      .populate('userId', 'displayName email role deptCode facultyCode')
+      .populate('requestedBy', 'displayName email')
+      .sort({ createdAt: 1 })
+      .limit(100)
+    res.json({ success: true, data: jobs })
+  } catch (error) {
+    console.error(error)
+    res.status(500).json({ success: false, error: 'Failed to load role-change recovery queue' })
+  }
+})
+
+router.patch('/role-changes/:jobId/retry', protect, onlySuperAdmin, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.jobId)) {
+      return res.status(400).json({ success: false, error: 'Invalid role-change job ID' })
+    }
+
+    await recordAudit({
+      actor: req.user._id,
+      action: 'user.role.change.retry.requested',
+      targetType: 'RoleChangeJob',
+      targetId: req.params.jobId
+    })
+
+    const result = await executeRoleChangeJob(req.params.jobId)
+    return res.json({
+      success: true,
+      message: 'Role change reconciled successfully',
+      data: {
+        jobId: result.job._id,
+        userId: result.user._id,
+        role: result.user.role,
+        status: result.job.status
+      }
+    })
+  } catch (error) {
+    console.error(error)
+    return res.status(503).json({
+      success: false,
+      error: 'Role-change recovery did not complete. Inspect the recovery queue before retrying.',
+      code: error.code || 'ROLE_CHANGE_RECOVERY_FAILED'
+    })
+  }
+})
+
 router.patch('/users/:id/status', protect, canManageStatus, async (req, res) => {
   try {
     const { accountStatus } = req.body
@@ -135,7 +183,7 @@ router.patch('/users/:id/status', protect, canManageStatus, async (req, res) => 
 
 // SECURITY: this is the ONLY way a staff account can gain hod/dean/dpr/sug/super_admin authority
 router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => {
-  let roleChangeCommitted = false
+  let roleChangeJobId = null
   try {
     const { role, deptCode, facultyCode } = req.body
     const allowedRoles = ['lecturer', 'hod', 'dean', 'sug', 'dpr']
@@ -195,7 +243,7 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
       targetUser.facultyCode = null
     }
 
-    // Persist the intent before changing privileges; the completion event follows group sync.
+    // Persist the request and durable recovery job before attempting synchronization.
     await recordAudit({
       actor: req.user._id,
       action: 'user.role.change.requested',
@@ -208,52 +256,44 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
       }
     })
 
-    replacePrimaryRole(targetUser, role)
-    targetUser.tokenVersion += 1
-
-    // Reconcile group memberships before committing the new account role.
-    // If sync fails partway, the persisted account retains its old role;
-    // institutional authorization independently checks that current role.
-    // This is fail-closed, not a cross-document transaction.
-    await synchronizeBeforeRoleCommit(targetUser, syncStaffGroups)
-    roleChangeCommitted = true
-
-    await recordAudit({
-      actor: req.user._id,
-      action: 'user.role.updated',
-      targetType: 'User',
-      targetId: targetUser._id,
-      metadata: {
-        role,
-        deptCode: targetUser.deptCode,
-        facultyCode: targetUser.facultyCode
-      }
+    const job = await RoleChangeJob.create({
+      userId: targetUser._id,
+      requestedBy: req.user._id,
+      role,
+      deptCode: targetUser.deptCode || null,
+      facultyCode: targetUser.facultyCode || null,
+      department: targetUser.department || null,
+      faculty: targetUser.faculty || null,
+      status: 'pending'
     })
+    roleChangeJobId = String(job._id)
+
+    const result = await executeRoleChangeJob(job._id)
+    const committedUser = result.user
 
     res.status(200).json({
       success: true,
-      message: `${targetUser.displayName} is now ${role}`,
+      message: `${committedUser.displayName} is now ${role}`,
       data: {
-        id: targetUser._id,
-        displayName: targetUser.displayName,
-        role: targetUser.role,
-        deptCode: targetUser.deptCode,
-        facultyCode: targetUser.facultyCode,
-        department: targetUser.department,
-        faculty: targetUser.faculty
+        id: committedUser._id,
+        displayName: committedUser.displayName,
+        role: committedUser.role,
+        deptCode: committedUser.deptCode,
+        facultyCode: committedUser.facultyCode,
+        department: committedUser.department,
+        faculty: committedUser.faculty
       }
     })
   } catch (error) {
     console.error(error)
-    if (roleChangeCommitted) {
+    if (roleChangeJobId) {
       return res.status(503).json({
         success: false,
-        committed: true,
-        auditPending: true,
-        error: 'Role change was committed, but its completion audit event could not be confirmed. Reconcile the audit record before retrying.'
+        jobId: roleChangeJobId,
+        error: 'Role change requires reconciliation. The durable job has been retained; inspect the recovery queue before retrying.'
       })
     }
-    res.status(500).json({ success: false, committed: null, error: 'Role change outcome could not be confirmed. Check the target account and audit log before retrying.' })
+    res.status(500).json({ success: false, error: 'Failed to create role-change recovery job' })
   }
 })
 
