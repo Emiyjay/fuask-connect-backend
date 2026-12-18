@@ -20,7 +20,7 @@ The following is the version 2 send API shape:
   "protocol": "nacl-box-v1",
   "senderDeviceId": "stable-installation-id",
   "senderKeyFingerprint": "64-character-lowercase-hex",
-  "recipientId": "MongoDB-user-id",
+  "receiverId": "MongoDB-user-id",
   "senderDeviceKeySetVersion": 12,\n  "recipientDeviceKeySetVersion": 7,
   "envelopes": [
     {
