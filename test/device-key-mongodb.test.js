@@ -5,6 +5,8 @@ const express = require('express')
 const http = require('node:http')
 const { randomUUID } = require('node:crypto')
 const DeviceKey = require('../models/DeviceKey')
+const DeviceKeySet = require('../models/DeviceKeySet')
+const { validateDeviceKeyInput } = require('../utils/deviceKeyInput')
 const AuditLog = require('../models/AuditLog')
 
 const uri = process.env.MONGODB_TEST_URI
@@ -48,14 +50,26 @@ test('device key list and revoke integration', { skip: !uri }, async t => {
     await Promise.all([DeviceKey.init(), AuditLog.init()])
     await t.test('lists only the authenticated account device keys', async () => {
       activeUserId = userA
-      key = await DeviceKey.create({
-        userId: userA,
+      const registration = validateDeviceKeyInput({
         deviceId,
         protocol: 'nacl-box-v1',
         publicKey,
-        fingerprint: 'b'.repeat(64),
         label: 'Primary phone'
       })
+      assert.equal(registration.ok, true)
+      const registerResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/messages/device-keys`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          deviceId,
+          protocol: 'nacl-box-v1',
+          publicKey,
+          label: 'Primary phone'
+        })
+      })
+      assert.equal(registerResponse.status, 201)
+      key = await DeviceKey.findOne({ userId: userA, deviceId })
+      assert.equal((await DeviceKeySet.findOne({ userId: userA })).revision, 1)
       await DeviceKey.create({
         userId: userB,
         deviceId: 'another_device_identifier',
@@ -94,6 +108,7 @@ test('device key list and revoke integration', { skip: !uri }, async t => {
         action: 'messaging.device_key.revoked',
         targetId: key._id
       }), 1)
+      assert.equal((await DeviceKeySet.findOne({ userId: userA })).revision, 2)
     })
 
     await t.test('revocation is not repeatable and remains revoked', async () => {
