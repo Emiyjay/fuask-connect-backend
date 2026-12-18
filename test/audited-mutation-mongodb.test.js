@@ -1,0 +1,69 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const mongoose = require('mongoose')
+const { randomUUID } = require('node:crypto')
+const Announcement = require('../models/Announcement')
+const AuditLog = require('../models/AuditLog')
+const { runAuditedMutation } = require('../utils/runAuditedMutation')
+
+const uri = process.env.MONGODB_TEST_URI
+
+test('audited mutation MongoDB transaction integration', { skip: !uri }, async t => {
+  const dbName = `fuask_audit_ci_${randomUUID().replace(/-/g, '')}`
+  await mongoose.connect(uri, { dbName, serverSelectionTimeoutMS: 10000 })
+  try {
+    await t.test('announcement and audit record commit together', async () => {
+      const actor = new mongoose.Types.ObjectId()
+      const created = await runAuditedMutation(async session => {
+        const [announcement] = await Announcement.create([{
+          title: 'Integration test announcement',
+          body: 'Transaction success case',
+          audience: 'all',
+          createdBy: actor
+        }], { session })
+        return {
+          result: announcement,
+          audit: {
+            actor,
+            action: 'announcement.created',
+            targetType: 'Announcement',
+            targetId: announcement._id,
+            metadata: { audience: 'all' }
+          }
+        }
+      })
+
+      assert.ok(await Announcement.findById(created._id))
+      assert.equal(await AuditLog.countDocuments({ targetId: created._id, action: 'announcement.created' }), 1)
+    })
+
+    await t.test('invalid audit record rolls back announcement creation', async () => {
+      const actor = new mongoose.Types.ObjectId()
+      let announcementId
+      await assert.rejects(runAuditedMutation(async session => {
+        const [announcement] = await Announcement.create([{
+          title: 'Must roll back',
+          body: 'Audit validation failure',
+          audience: 'all',
+          createdBy: actor
+        }], { session })
+        announcementId = announcement._id
+        return {
+          result: announcement,
+          audit: {
+            actor: null,
+            action: 'announcement.created',
+            targetType: 'Announcement',
+            targetId: announcement._id
+          }
+        }
+      }))
+
+      assert.equal(await Announcement.countDocuments({ _id: announcementId }), 0)
+      assert.equal(await AuditLog.countDocuments({ targetId: announcementId }), 0)
+    })
+  } finally {
+    await mongoose.connection.dropDatabase()
+    await mongoose.disconnect()
+  }
+})
