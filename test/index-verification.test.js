@@ -66,3 +66,22 @@ test('device key index verification requires unique user and device identity', (
     unique: false
   }, expected), false)
 })
+
+test('device key-set index verification requires one state document per user', () => {
+  const expected = {
+    collection: 'devicekeysets',
+    name: 'unique_device_key_set_user',
+    key: { userId: 1 },
+    unique: true
+  }
+  assert.equal(indexMatches({
+    name: expected.name,
+    key: { userId: 1 },
+    unique: true
+  }, expected), true)
+  assert.equal(indexMatches({
+    name: expected.name,
+    key: { userId: 1 },
+    unique: false
+  }, expected), false)
+})
