@@ -472,7 +472,9 @@ router.post('/', protect, messageLimiter, async (req, res) => {
     if (req.body?.encryptionVersion !== undefined ||
         req.body?.protocol !== undefined ||
         req.body?.envelopes !== undefined ||
-        req.body?.senderDeviceId !== undefined) {
+        req.body?.senderDeviceId !== undefined ||
+        req.body?.senderDeviceKeySetVersion !== undefined ||
+        req.body?.recipientDeviceKeySetVersion !== undefined) {
       return res.status(400).json({
         success: false,
         error: 'Versioned messages must use the version 2 endpoint'
