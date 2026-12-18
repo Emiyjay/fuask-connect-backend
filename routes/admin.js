@@ -253,7 +253,7 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
         error: 'Role change was committed, but its completion audit event could not be confirmed. Reconcile the audit record before retrying.'
       })
     }
-    res.status(500).json({ success: false, committed: false, error: 'Role change was not confirmed as committed' })
+    res.status(500).json({ success: false, committed: null, error: 'Role change outcome could not be confirmed. Check the target account and audit log before retrying.' })
   }
 })
 
