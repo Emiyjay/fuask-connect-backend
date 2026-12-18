@@ -25,7 +25,8 @@ const checks = [
   {
     label: 'active role-change job',
     model: RoleChangeJob,
-    fields: ['activeUserId']
+    fields: ['activeUserId'],
+    sparse: true
   }
 ]
 
