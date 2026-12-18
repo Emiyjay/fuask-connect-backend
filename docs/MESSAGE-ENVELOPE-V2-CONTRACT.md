@@ -1,6 +1,6 @@
 # FUASK Connect — Versioned Multi-Device Message Contract
 
-Status: architecture contract for implementation; **not deployed and not a cryptographic certification**.
+Status: initial backend validator, persistence schema and transactional send endpoint are implemented on the draft branch; read/client integration and concurrency assurance remain incomplete. **Not deployed and not a cryptographic certification.**
 
 ## 1. Compatibility boundary
 
@@ -12,7 +12,7 @@ Status: architecture contract for implementation; **not deployed and not a crypt
 
 ## 2. Proposed version 2 message shape
 
-The following is a logical API shape, not yet a Mongoose schema:
+The following is the version 2 send API shape:
 
 ```json
 {
@@ -20,7 +20,7 @@ The following is a logical API shape, not yet a Mongoose schema:
   "protocol": "nacl-box-v1",
   "senderDeviceId": "stable-installation-id",
   "recipientId": "MongoDB-user-id",
-  "deviceKeySetVersion": 12,
+  "senderDeviceKeySetVersion": 12,\n  "recipientDeviceKeySetVersion": 7,
   "envelopes": [
     {
       "deviceId": "recipient-device-id",
@@ -72,7 +72,7 @@ Keep the existing legacy fields unchanged and add optional fields:
 - `encryptionVersion`: integer, default absent for legacy records; v2 records explicitly set to 2.
 - `protocol`: allowlisted protocol identifier for the versioned envelope.
 - `senderDeviceId`: validated sender installation ID.
-- `deviceKeySetVersion`: positive integer snapshot revision.
+- `senderDeviceKeySetVersion` and `recipientDeviceKeySetVersion`: positive per-account snapshot revisions.
 - `envelopes`: bounded array of subdocuments containing device ID, key fingerprint, nonce, and ciphertext.
 
 Do not store client-provided recipient user IDs inside each envelope as authoritative ownership. Resolve ownership from DeviceKey records. Use schema validation and route validation; Mongoose schema validation alone is not a trust boundary.
@@ -145,3 +145,4 @@ This contract does not authorize production changes. Before rollout:
 ## 10. Explicit non-goals
 
 This format does not provide forward secrecy, post-quantum security, protection from compromised endpoints, remote deletion of already-delivered copies, or a guarantee that the server can validate ciphertext correctness. Those properties require separate protocols and threat-model review.
+\n## 8. Initial backend implementation status\n\nThe draft backend branch currently implements `POST /api/messages/v2` with strict request-field allowlisting, canonical base64 checks, 2–20 envelope limits, sender-history envelope requirement, active-account and block checks, authenticated sender-device ownership, active sender/recipient key-set equality, fingerprint/protocol matching, and transactional per-user revision fences. The legacy `POST /api/messages` route rejects v2 fields instead of silently accepting a downgrade.\n\nThe endpoint persists v2 records without populating legacy ciphertext fields. The conversation read endpoint returns stored message documents, including v2 envelope fields, but client decryption/rendering is not implemented here. CI and replica-set race tests must pass before treating this as release-ready. Existing DeviceKey records without DeviceKeySet state require a controlled migration or re-enrollment plan; do not create production state manually without a reviewed migration.\n
