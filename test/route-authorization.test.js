@@ -160,6 +160,21 @@ test('route authorization boundaries reject cross-scope and unauthorized request
   const directoryInvalidId = await requestRoute('../routes/student-directory', cseHod, 'GET', '/not-an-object-id')
   assert.equal(directoryInvalidId.status, 400)
 
+  const ordinaryStudentStatusDenied = await requestRoute('../routes/admin', cseStudent, 'PATCH', '/users/not-an-object-id/status', {
+    accountStatus: 'suspended'
+  })
+  assert.equal(ordinaryStudentStatusDenied.status, 403)
+
+  const additiveHodStatusInvalidId = await requestRoute('../routes/admin', additiveHod, 'PATCH', '/users/not-an-object-id/status', {
+    accountStatus: 'suspended'
+  })
+  assert.equal(additiveHodStatusInvalidId.status, 400)
+
+  const superAdminStatusInvalidId = await requestRoute('../routes/admin', superAdmin, 'PATCH', '/users/not-an-object-id/status', {
+    accountStatus: 'suspended'
+  })
+  assert.equal(superAdminStatusInvalidId.status, 400)
+
   const promoteNonSuperAdmin = await requestRoute('../routes/admin', cseHod, 'PATCH', '/users/507f1f77bcf86cd799439011/promote', {
     role: 'dean', facultyCode: 'CPC'
   })
