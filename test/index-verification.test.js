@@ -47,3 +47,22 @@ test('critical index verification rejects a different compound key or field orde
     unique: true
   }, expected), false)
 })
+
+test('device key index verification requires unique user and device identity', () => {
+  const expected = {
+    collection: 'devicekeys',
+    name: 'unique_user_device_key',
+    key: { userId: 1, deviceId: 1 },
+    unique: true
+  }
+  assert.equal(indexMatches({
+    name: expected.name,
+    key: { userId: 1, deviceId: 1 },
+    unique: true
+  }, expected), true)
+  assert.equal(indexMatches({
+    name: expected.name,
+    key: { userId: 1, deviceId: 1 },
+    unique: false
+  }, expected), false)
+})
