@@ -121,6 +121,14 @@ test('route authorization boundaries reject cross-scope and unauthorized request
   const unscopedDeanDirectory = await requestRoute('../routes/student-directory', unscopedDean, 'GET', '/')
   assert.equal(unscopedDeanDirectory.status, 403)
 
+  const unscopedTimetableHod = { _id: '507f1f77bcf86cd799439021', role: 'hod', deptCode: '   ', facultyCode: 'CPC' }
+  const unscopedTimetableOverview = await requestRoute('../routes/timetable-admin', unscopedTimetableHod, 'GET', '/overview')
+  assert.equal(unscopedTimetableOverview.status, 403)
+
+  const mismatchedTimetableHod = { _id: '507f1f77bcf86cd799439022', role: 'hod', deptCode: 'CSE', facultyCode: 'MED' }
+  const mismatchedTimetableOverview = await requestRoute('../routes/timetable-admin', mismatchedTimetableHod, 'GET', '/overview')
+  assert.equal(mismatchedTimetableOverview.status, 403)
+
   const timetableCrossStudent = await requestRoute('../routes/timetable', cseStudent, 'GET', '/department/SE')
   assert.equal(timetableCrossStudent.status, 403)
 
