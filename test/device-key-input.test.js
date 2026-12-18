@@ -20,7 +20,7 @@ test('validates a device key and derives a stable SHA-256 fingerprint', () => {
   assert.equal(result.value.label, 'Personal phone')
   assert.equal(
     result.value.fingerprint,
-    crypto.createHash('sha256').update(Buffer.from(publicKey, 'base64')).digest('hex')
+    crypto.createHash('sha256').update('FUASK-DEVICE-KEY\0', 'utf8').update('nacl-box-v1', 'utf8').update('\0', 'utf8').update(Buffer.from(publicKey, 'base64')).digest('hex')
   )
 })
 
