@@ -117,3 +117,27 @@ test('sameRoleState detects exact role and institutional scope match', () => {
 test('stale processing lease is bounded to the documented recovery window', () => {
   assert.equal(STALE_PROCESSING_MS, 5 * 60 * 1000)
 })
+
+test('retry after a post-save audit failure completes without a second token-version increment', async () => {
+  const fixture = makeFixture()
+  let auditAttempts = 0
+  fixture.dependencies.recordAudit = async event => {
+    auditAttempts += 1
+    assert.equal(event.action, 'user.role.updated')
+    if (auditAttempts === 1) throw new Error('temporary audit outage')
+  }
+
+  await assert.rejects(
+    executeRoleChangeJob(fixture.job._id, fixture.dependencies),
+    /temporary audit outage/
+  )
+  assert.equal(fixture.job.status, 'failed')
+  assert.equal(fixture.user.role, 'hod')
+  assert.equal(fixture.user.tokenVersion, 3)
+
+  const result = await executeRoleChangeJob(fixture.job._id, fixture.dependencies)
+  assert.equal(result.job.status, 'completed')
+  assert.equal(fixture.user.tokenVersion, 3)
+  assert.equal(auditAttempts, 2)
+  assert.equal(fixture.job.activeUserId, undefined)
+})
