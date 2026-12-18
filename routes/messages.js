@@ -9,6 +9,7 @@ const Report = require('../models/Report')
 const Block = require('../models/Block')
 const { protect, hasRole } = require('../middleware/auth')
 const { sendPushNotification } = require('../utils/sendPush')
+const { normalizeLegacyPublicKey } = require('../utils/legacyPublicKey')
 
 const messageLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -34,17 +35,43 @@ function isValidObjectId(value) {
 
 router.put('/public-key', protect, async (req, res) => {
   try {
-    const { publicKey } = req.body
+    const publicKey = normalizeLegacyPublicKey(req.body?.publicKey)
 
-    if (typeof publicKey !== 'string' || !publicKey.trim()) {
-      return res.status(400).json({ success: false, error: 'publicKey is required' })
+    if (!publicKey) {
+      return res.status(400).json({
+        success: false,
+        error: 'publicKey must be a valid base64-encoded 32-byte NaCl public key'
+      })
     }
 
-    await User.findByIdAndUpdate(req.user._id, {
-      publicKey: publicKey.trim()
-    })
+    // Atomic compare-and-set: a first registration or identical retry succeeds.
+    // A different existing key is never overwritten by this legacy endpoint.
+    const user = await User.findOneAndUpdate(
+      {
+        _id: req.user._id,
+        $or: [
+          { publicKey: null },
+          { publicKey: { $exists: false } },
+          { publicKey }
+        ]
+      },
+      { $set: { publicKey } },
+      { new: true, projection: { _id: 1 } }
+    )
 
-    res.status(200).json({ success: true, message: 'Public key saved' })
+    if (user) {
+      return res.status(200).json({ success: true, message: 'Public key saved' })
+    }
+
+    const existingUser = await User.findById(req.user._id).select('publicKey')
+    if (!existingUser) {
+      return res.status(404).json({ success: false, error: 'User not found' })
+    }
+
+    return res.status(409).json({
+      success: false,
+      error: 'A different public key is already registered. Key replacement requires the verified key-rotation process.'
+    })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to save public key' })
