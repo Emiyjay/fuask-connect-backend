@@ -145,6 +145,7 @@ router.post('/classes', async (req, res) => {
     res.status(201).json({ success: true, message: 'Class published to the department timetable', data: entry })
   } catch (error) {
     console.error(error)
+    if (error.status) return res.status(error.status).json({ success: false, error: error.message })
     res.status(500).json({ success: false, error: 'Failed to add class' })
   }
 })
