@@ -8,8 +8,7 @@ const GroupMembership = require('../models/GroupMembership')
 const { protect, hasRole } = require('../middleware/auth')
 const { uploadFields } = require('../middleware/upload')
 const { sendPushToMany } = require('../utils/sendPush')
-
-const RESTRICTED_GROUP_TYPES = ['school', 'faculty', 'department', 'sug']
+const { RESTRICTED_GROUP_TYPES, canManageGroup } = require('../utils/groupAuthorization')
 
 async function getGroupAccess(groupId, userId, user) {
   const group = await Group.findById(groupId)
@@ -19,12 +18,13 @@ async function getGroupAccess(groupId, userId, user) {
   const isSuperAdmin = hasRole(user, 'super_admin')
 
   const canView = !!membership || isSuperAdmin || (group.type === 'club' && group.isPublic)
+  // Institutional group privileges are checked against the user's current account
+  // roles and matching faculty/department scope, not the membership record alone.
+  const hasCurrentGroupPrivilege = canManageGroup(user, group, membership)
   const canPost = !!membership && (
-    RESTRICTED_GROUP_TYPES.includes(group.type)
-      ? ['admin', 'oversight'].includes(membership.role)
-      : true
+    RESTRICTED_GROUP_TYPES.includes(group.type) ? hasCurrentGroupPrivilege : true
   )
-  const canModerate = isSuperAdmin || (membership && ['admin', 'oversight'].includes(membership.role))
+  const canModerate = isSuperAdmin || hasCurrentGroupPrivilege
 
   return { group, membership, canView, canPost, canModerate }
 }
