@@ -135,6 +135,7 @@ router.patch('/users/:id/status', protect, canManageStatus, async (req, res) => 
 
 // SECURITY: this is the ONLY way a staff account can gain hod/dean/dpr/sug/super_admin authority
 router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => {
+  let roleChangeCommitted = false
   try {
     const { role, deptCode, facultyCode } = req.body
     const allowedRoles = ['lecturer', 'hod', 'dean', 'sug', 'dpr']
@@ -215,6 +216,7 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
     // institutional authorization independently checks that current role.
     // This is fail-closed, not a cross-document transaction.
     await synchronizeBeforeRoleCommit(targetUser, syncStaffGroups)
+    roleChangeCommitted = true
 
     await recordAudit({
       actor: req.user._id,
@@ -243,7 +245,15 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
     })
   } catch (error) {
     console.error(error)
-    res.status(500).json({ success: false, error: 'Failed to promote user' })
+    if (roleChangeCommitted) {
+      return res.status(503).json({
+        success: false,
+        committed: true,
+        auditPending: true,
+        error: 'Role change was committed, but its completion audit event could not be confirmed. Reconcile the audit record before retrying.'
+      })
+    }
+    res.status(500).json({ success: false, committed: false, error: 'Role change was not confirmed as committed' })
   }
 })
 
