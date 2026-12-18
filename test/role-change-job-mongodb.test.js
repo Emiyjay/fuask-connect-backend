@@ -3,6 +3,11 @@ const assert = require('node:assert/strict')
 const mongoose = require('mongoose')
 const { randomUUID } = require('node:crypto')
 const RoleChangeJob = require('../models/RoleChangeJob')
+const User = require('../models/User')
+const Group = require('../models/Group')
+const GroupMembership = require('../models/GroupMembership')
+const AuditLog = require('../models/AuditLog')
+const { recordAudit } = require('../utils/audit')
 const { executeRoleChangeJob } = require('../utils/roleChangeJobs')
 
 const uri = process.env.MONGODB_TEST_URI
@@ -104,6 +109,70 @@ test('RoleChangeJob MongoDB integration', { skip: !uri }, async t => {
       assert.equal(events.filter(event => event === 'audit-recorded').length, 1)
       assert.equal(user.role, 'hod')
       assert.equal(user.tokenVersion, 5)
+    })
+
+    await t.test('transaction rollback restores user, institutional memberships and audit records', async () => {
+      const user = await User.create({
+        email: `role-transaction-${randomUUID()}@example.test`,
+        passwordHash: 'test-only-password-hash',
+        displayName: 'Transaction Test Staff',
+        phoneNumber: `+23480${Date.now().toString().slice(-8)}`,
+        role: 'lecturer',
+        roles: ['lecturer'],
+        department: 'Computer Science',
+        faculty: 'Faculty of Computing',
+        facultyCode: 'CPC',
+        deptCode: 'CSC',
+        tokenVersion: 7,
+        isVerified: true
+      })
+      const school = await Group.create({ type: 'school', name: 'Test Campus' })
+      const faculty = await Group.create({
+        type: 'faculty',
+        name: 'Faculty of Computing',
+        facultyCode: 'CPC',
+        parentGroupId: school._id
+      })
+      const department = await Group.create({
+        type: 'department',
+        name: 'Computer Science',
+        deptCode: 'CSC',
+        facultyCode: 'CPC',
+        parentGroupId: faculty._id
+      })
+      await GroupMembership.create({ userId: user._id, groupId: school._id, role: 'admin' })
+      await GroupMembership.create({ userId: user._id, groupId: department._id, role: 'member' })
+      const job = await RoleChangeJob.create(jobInput(user._id, {
+        requestedBy: user._id,
+        role: 'hod',
+        deptCode: 'CSC',
+        facultyCode: 'CPC',
+        department: 'Computer Science',
+        faculty: 'Faculty of Computing'
+      }))
+
+      await assert.rejects(
+        executeRoleChangeJob(job._id, {
+          recordAudit: async (event, options) => {
+            await recordAudit(event, options)
+            throw new Error('forced failure after audit insert')
+          }
+        }),
+        /forced failure after audit insert/
+      )
+
+      const persistedUser = await User.findById(user._id)
+      const schoolMembership = await GroupMembership.findOne({ userId: user._id, groupId: school._id })
+      const departmentMembership = await GroupMembership.findOne({ userId: user._id, groupId: department._id })
+      const auditCount = await AuditLog.countDocuments({ targetId: user._id, action: 'user.role.updated' })
+      const storedJob = await RoleChangeJob.findById(job._id)
+
+      assert.equal(persistedUser.role, 'lecturer')
+      assert.equal(persistedUser.tokenVersion, 7)
+      assert.equal(schoolMembership.role, 'admin')
+      assert.equal(departmentMembership.role, 'member')
+      assert.equal(auditCount, 0)
+      assert.equal(storedJob.status, 'failed')
     })
 
     await t.test('expired processing lease can be reclaimed exactly once', async () => {
