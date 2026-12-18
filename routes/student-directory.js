@@ -5,12 +5,19 @@ const router = express.Router()
 const User = require('../models/User')
 const { getEnrollmentYearForLevel } = require('../utils/academicSession')
 const { protect, hasRole } = require('../middleware/auth')
+const { hasDepartmentScope, hasFacultyScope } = require('../utils/adminScope')
 
 const STAFF_ROLES = ['hod', 'dean', 'super_admin']
 
 function canViewDirectory(req, res, next) {
   if (!STAFF_ROLES.some(role => hasRole(req.user, role))) {
     return res.status(403).json({ success: false, error: 'Not authorized to access the student directory' })
+  }
+  if (hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') && !hasDepartmentScope(req.user)) {
+    return res.status(403).json({ success: false, error: 'A valid department scope is required to access the student directory' })
+  }
+  if (hasRole(req.user, 'dean') && !hasRole(req.user, 'super_admin') && !hasRole(req.user, 'hod') && !hasFacultyScope(req.user)) {
+    return res.status(403).json({ success: false, error: 'A valid faculty scope is required to access the student directory' })
   }
   next()
 }
