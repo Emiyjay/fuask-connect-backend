@@ -8,6 +8,8 @@ const lostFoundSchema = new mongoose.Schema({
   category: { type: String, default: 'other', trim: true },
   location: { type: String, required: true, trim: true },
   imageUrl: { type: String, default: null },
+  publicId: { type: String, default: null, maxlength: 255 },
+  resourceType: { type: String, default: null, enum: ['image', 'video', 'raw', null] },
   status: { type: String, enum: ['open', 'resolved'], default: 'open' }
 }, { timestamps: true })
 
