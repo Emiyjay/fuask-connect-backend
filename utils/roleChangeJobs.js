@@ -91,6 +91,7 @@ async function executeRoleChangeJob(jobId, dependencies = {}) {
     })
 
     job.status = 'completed'
+    job.activeUserId = undefined
     job.completedAt = new Date()
     job.lockedAt = null
     job.lastError = null
