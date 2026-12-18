@@ -140,7 +140,7 @@ router.delete('/:id', protect, async (req, res) => {
 
 router.post('/document', protect, ...uploadField('file', 'fuask-connect/timetables'), async (req, res) => {
   try {
-    if (req.user.role !== 'hod') {
+    if (!hasRole(req.user, 'hod')) {
       return res.status(403).json({ success: false, error: 'Only an HOD can upload the official timetable document' })
     }
     if (!req.file) {
@@ -172,7 +172,7 @@ router.post('/document', protect, ...uploadField('file', 'fuask-connect/timetabl
 
 router.get('/document/mine', protect, async (req, res) => {
   try {
-    if (req.user.role !== 'student') {
+    if (!hasRole(req.user, 'student')) {
       return res.status(400).json({ success: false, error: 'This endpoint is for students' })
     }
     if (!req.user.level) {
@@ -193,7 +193,7 @@ router.get('/document/mine', protect, async (req, res) => {
 
 router.get('/exams/mine', protect, async (req, res) => {
   try {
-    if (req.user.role !== 'student') {
+    if (!hasRole(req.user, 'student')) {
       return res.status(400).json({ success: false, error: 'This endpoint is for students' })
     }
     if (!req.user.level) {
