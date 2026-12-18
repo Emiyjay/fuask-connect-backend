@@ -161,9 +161,10 @@ router.patch('/businesses/:id/feature', protect, canManagePromotion, async (req,
     }
   }
 
-  const session = await mongoose.startSession()
+  let session
   let business
   try {
+    session = await mongoose.startSession()
     await session.withTransaction(async () => {
       business = await Business.findById(req.params.id).session(session)
       if (!business) {
@@ -216,7 +217,7 @@ router.patch('/businesses/:id/feature', protect, canManagePromotion, async (req,
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to update marketplace promotion' })
   } finally {
-    await session.endSession()
+    if (session) await session.endSession().catch(error => console.error('Failed to close marketplace transaction session', error))
   }
 })
 
