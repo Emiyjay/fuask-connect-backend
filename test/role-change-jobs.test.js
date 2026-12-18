@@ -7,6 +7,7 @@ function makeFixture(overrides = {}) {
   const job = {
     _id: '507f1f77bcf86cd799439011',
     userId: '507f1f77bcf86cd799439012',
+    activeUserId: '507f1f77bcf86cd799439012',
     requestedBy: '507f1f77bcf86cd799439013',
     role: 'hod',
     deptCode: 'CSE',
@@ -64,6 +65,7 @@ test('role-change job synchronizes, saves, audits, then completes in order', asy
     'job:claim', 'user:load', 'groups:sync', 'user:save', 'audit', 'job:completed'
   ])
   assert.equal(result.job.status, 'completed')
+  assert.equal(result.job.activeUserId, undefined)
   assert.equal(result.user.role, 'hod')
   assert.equal(result.user.roles[0], 'hod')
   assert.equal(result.user.tokenVersion, 3)
@@ -81,6 +83,7 @@ test('failed group synchronization retains a failed durable job and does not sav
   assert.equal(fixture.job.status, 'failed')
   assert.match(fixture.job.lastError, /membership store unavailable/)
   assert.equal(fixture.job.lockedAt, null)
+  assert.equal(fixture.job.activeUserId, fixture.job.userId)
 })
 
 test('audit failure after user save leaves a retryable job and does not increment token version on retry', async () => {
