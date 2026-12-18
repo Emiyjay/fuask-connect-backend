@@ -9,6 +9,7 @@ const valid = () => ({
   protocol: 'nacl-box-v1',
   receiverId: '507f1f77bcf86cd799439011',
   senderDeviceId,
+  senderKeyFingerprint: 'a'.repeat(64),
   senderDeviceKeySetVersion: 1,
   recipientDeviceKeySetVersion: 2,
   envelopes: [
@@ -30,6 +31,10 @@ test('rejects unsupported protocol and version', () => {
 
 test('rejects unexpected fields rather than silently accepting downgrade data', () => {
   assert.equal(validateV2MessageInput({ ...valid(), ciphertext: 'legacy-fallback' }).ok, false)
+})
+
+test('requires a valid sender device fingerprint', () => {
+  assert.equal(validateV2MessageInput({ ...valid(), senderKeyFingerprint: 'invalid' }).ok, false)
 })
 
 test('requires both positive device-key-set revisions', () => {
