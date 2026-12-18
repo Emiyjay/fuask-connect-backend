@@ -11,7 +11,9 @@ test('device key schema enforces user ownership and immutable protocol identity'
     publicKey: Buffer.alloc(32, 3).toString('base64'),
     fingerprint: 'a'.repeat(64)
   })
-  assert.equal((await doc.validate())._id.toString(), doc._id.toString())
+  await doc.validate()
+  assert.ok(doc._id)
+  assert.equal(doc.userId.toString().length, 24)
   assert.equal(DeviceKey.schema.path('userId').options.immutable, true)
   assert.equal(DeviceKey.schema.path('deviceId').options.immutable, true)
   assert.equal(DeviceKey.schema.path('publicKey').options.immutable, true)
