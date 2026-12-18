@@ -246,9 +246,15 @@ router.get('/device-keys/user/:userId', protect, async (req, res) => {
       return res.status(404).json({ success: false, error: 'User not found' })
     }
 
+    const includeRevoked = req.query.includeRevoked === 'true'
+    const keyQuery = { userId, ...(includeRevoked ? {} : { status: 'active' }) }
+    const keyProjection = includeRevoked
+      ? 'deviceId protocol publicKey fingerprint status createdAt revokedAt'
+      : 'deviceId protocol publicKey fingerprint'
+
     const [keys, keySet] = await Promise.all([
-      DeviceKey.find({ userId, status: 'active' })
-        .select('deviceId protocol publicKey fingerprint')
+      DeviceKey.find(keyQuery)
+        .select(keyProjection)
         .sort({ createdAt: 1 })
         .lean(),
       DeviceKeySet.findOne({ userId }).select('revision').lean()
