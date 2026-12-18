@@ -9,7 +9,7 @@ const { protect, hasRole } = require('../middleware/auth')
 const STAFF_ROLES = ['hod', 'dean', 'super_admin']
 
 function canViewDirectory(req, res, next) {
-  if (!STAFF_ROLES.includes(req.user.role) && !hasRole(req.user, 'super_admin')) {
+  if (!STAFF_ROLES.some(role => hasRole(req.user, role))) {
     return res.status(403).json({ success: false, error: 'Not authorized to access the student directory' })
   }
   next()
@@ -17,8 +17,8 @@ function canViewDirectory(req, res, next) {
 
 function buildScope(user) {
   if (hasRole(user, 'super_admin')) return {}
-  if (user.role === 'hod') return { deptCode: user.deptCode }
-  if (user.role === 'dean') return { facultyCode: user.facultyCode }
+  if (hasRole(user, 'hod')) return { deptCode: user.deptCode }
+  if (hasRole(user, 'dean')) return { facultyCode: user.facultyCode }
   return {}
 }
 
