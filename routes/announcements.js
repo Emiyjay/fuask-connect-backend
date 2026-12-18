@@ -5,14 +5,16 @@ const Announcement = require('../models/Announcement')
 const { recordAudit } = require('../utils/audit')
 const { protect, hasRole } = require('../middleware/auth')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
+const { hasDepartmentScope, hasFacultyScope } = require('../utils/adminScope')
 const mongoose = require('mongoose')
 
 const STAFF_ROLES = ['hod', 'dean', 'dpr', 'super_admin']
 
 function canManageAnnouncement(user, announcement) {
   if (hasRole(user, 'super_admin') || hasRole(user, 'dpr')) return true
-  if (hasRole(user, 'hod')) return announcement.deptCode === user.deptCode
+  if (hasRole(user, 'hod')) return hasDepartmentScope(user) && Boolean(announcement.deptCode) && announcement.deptCode === user.deptCode
   if (hasRole(user, 'dean')) {
+    if (!hasFacultyScope(user)) return false
     if (announcement.facultyCode) return announcement.facultyCode === user.facultyCode
     if (announcement.deptCode) {
       const department = getDepartmentByCode(announcement.deptCode)
@@ -25,6 +27,12 @@ function canManageAnnouncement(user, announcement) {
 function canPublish(req, res, next) {
   if (!STAFF_ROLES.some(role => hasRole(req.user, role))) {
     return res.status(403).json({ success: false, error: 'Not authorized to publish announcements' })
+  }
+  if (hasRole(req.user, 'hod') && !hasRole(req.user, 'super_admin') && !hasRole(req.user, 'dpr') && !hasDepartmentScope(req.user)) {
+    return res.status(403).json({ success: false, error: 'A valid department scope is required to manage announcements' })
+  }
+  if (hasRole(req.user, 'dean') && !hasRole(req.user, 'super_admin') && !hasRole(req.user, 'dpr') && !hasRole(req.user, 'hod') && !hasFacultyScope(req.user)) {
+    return res.status(403).json({ success: false, error: 'A valid faculty scope is required to manage announcements' })
   }
   next()
 }
