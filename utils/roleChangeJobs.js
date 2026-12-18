@@ -45,6 +45,7 @@ async function executeRoleChangeJob(jobId, dependencies = {}) {
   const UserModel = dependencies.User || User
   const syncGroups = dependencies.syncStaffGroups || syncStaffGroups
   const audit = dependencies.recordAudit || recordAudit
+  const startSession = dependencies.startSession || (() => mongoose.startSession())
   const now = dependencies.now ? dependencies.now() : new Date()
   const staleBefore = new Date(now.getTime() - STALE_PROCESSING_MS)
   const leaseToken = (dependencies.createLeaseToken || randomUUID)()
@@ -70,74 +71,89 @@ async function executeRoleChangeJob(jobId, dependencies = {}) {
     throw error
   }
 
+  const session = await startSession()
+  let committedResult
+
   try {
-    await assertLease(Job, job._id, leaseToken)
+    await session.withTransaction(async () => {
+      // This conditional write is the fencing point. A competing worker that
+      // reclaims the lease must write the same job document and will conflict
+      // with this transaction. If it already reclaimed, this update matches 0.
+      const fence = await Job.updateOne(
+        { _id: job._id, status: 'processing', leaseToken },
+        { $set: { lockedAt: new Date() } },
+        { session }
+      )
+      if (!fence.matchedCount) throw leaseLostError()
 
-    const user = await UserModel.findById(job.userId)
-    if (!user) {
-      const error = new Error('Target user no longer exists')
-      error.code = 'ROLE_CHANGE_TARGET_MISSING'
-      throw error
-    }
-    if (user.role === 'student') {
-      const error = new Error('Student accounts cannot be promoted through this workflow')
-      error.code = 'ROLE_CHANGE_TARGET_INVALID'
-      throw error
-    }
-
-    const alreadyApplied = sameRoleState(user, job)
-    user.deptCode = job.deptCode
-    user.facultyCode = job.facultyCode
-    user.department = job.department
-    user.faculty = job.faculty
-    replacePrimaryRole(user, job.role)
-    if (!alreadyApplied) user.tokenVersion += 1
-
-    await syncGroups(user)
-    // Re-check immediately before the account write: a stale worker must not
-    // continue after another worker has reclaimed its expired lease.
-    await assertLease(Job, job._id, leaseToken)
-    await user.save()
-
-    await assertLease(Job, job._id, leaseToken)
-    await audit({
-      actor: job.requestedBy,
-      action: 'user.role.updated',
-      targetType: 'User',
-      targetId: user._id,
-      metadata: {
-        role: job.role,
-        deptCode: job.deptCode,
-        facultyCode: job.facultyCode,
-        roleChangeJobId: String(job._id)
+      const userQuery = UserModel.findById(job.userId)
+      const user = await (userQuery && typeof userQuery.session === 'function'
+        ? userQuery.session(session)
+        : userQuery)
+      if (!user) {
+        const error = new Error('Target user no longer exists')
+        error.code = 'ROLE_CHANGE_TARGET_MISSING'
+        throw error
       }
-    })
+      if (user.role === 'student') {
+        const error = new Error('Student accounts cannot be promoted through this workflow')
+        error.code = 'ROLE_CHANGE_TARGET_INVALID'
+        throw error
+      }
 
-    const completedAt = new Date()
-    const completion = await Job.updateOne(
-      { _id: job._id, status: 'processing', leaseToken },
-      {
-        $set: {
-          status: 'completed',
-          completedAt,
-          lockedAt: null,
-          lastError: null
+      const alreadyApplied = sameRoleState(user, job)
+      user.deptCode = job.deptCode
+      user.facultyCode = job.facultyCode
+      user.department = job.department
+      user.faculty = job.faculty
+      replacePrimaryRole(user, job.role)
+      if (!alreadyApplied) user.tokenVersion += 1
+
+      await syncGroups(user, { session })
+      await user.save({ session })
+
+      await audit({
+        actor: job.requestedBy,
+        action: 'user.role.updated',
+        targetType: 'User',
+        targetId: user._id,
+        metadata: {
+          role: job.role,
+          deptCode: job.deptCode,
+          facultyCode: job.facultyCode,
+          roleChangeJobId: String(job._id)
+        }
+      }, { session })
+
+      const completedAt = new Date()
+      const completion = await Job.updateOne(
+        { _id: job._id, status: 'processing', leaseToken },
+        {
+          $set: {
+            status: 'completed',
+            completedAt,
+            lockedAt: null,
+            lastError: null
+          },
+          $unset: { activeUserId: 1, leaseToken: 1 }
         },
-        $unset: { activeUserId: 1, leaseToken: 1 }
-      }
-    )
-    if (!completion.matchedCount) throw leaseLostError()
+        { session }
+      )
+      if (!completion.matchedCount) throw leaseLostError()
+
+      committedResult = { user, completedAt }
+    })
 
     job.status = 'completed'
     job.activeUserId = undefined
     job.leaseToken = undefined
-    job.completedAt = completedAt
+    job.completedAt = committedResult.completedAt
     job.lockedAt = null
     job.lastError = null
-    return { job, user }
+    return { job, user: committedResult.user }
   } catch (error) {
-    // Conditional failure update prevents an expired worker from overwriting
-    // the state owned by a newer worker.
+    // Transaction rollback leaves account, memberships and audit unchanged.
+    // Only the worker still holding this exact lease may mark the job failed.
     await Job.updateOne(
       { _id: job._id, status: 'processing', leaseToken },
       {
@@ -150,6 +166,8 @@ async function executeRoleChangeJob(jobId, dependencies = {}) {
       }
     )
     throw error
+  } finally {
+    await session.endSession()
   }
 }
 
