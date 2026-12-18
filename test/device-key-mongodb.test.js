@@ -47,7 +47,7 @@ test('device key list and revoke integration', { skip: !uri }, async t => {
   let key
 
   try {
-    await Promise.all([DeviceKey.init(), AuditLog.init()])
+    await Promise.all([DeviceKey.init(), DeviceKeySet.init(), AuditLog.init()])
     await t.test('lists only the authenticated account device keys', async () => {
       activeUserId = userA
       const registration = validateDeviceKeyInput({
