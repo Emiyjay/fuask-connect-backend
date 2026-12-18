@@ -8,6 +8,7 @@ const User = require('../models/User')
 const Report = require('../models/Report')
 const Block = require('../models/Block')
 const DeviceKey = require('../models/DeviceKey')
+const DeviceKeySet = require('../models/DeviceKeySet')
 const { incrementDeviceKeySetRevision, acquireDeviceKeySetFence } = require('../utils/deviceKeySetRevision')
 const { validateV2MessageInput } = require('../utils/messageEnvelopeV2')
 const { protect, hasRole } = require('../middleware/auth')
@@ -213,19 +214,55 @@ router.post('/device-keys', protect, deviceKeyRegistrationLimiter, async (req, r
 
 router.get('/device-keys', protect, async (req, res) => {
   try {
-    const keys = await DeviceKey.find({ userId: req.user._id })
-      .select('deviceId protocol publicKey fingerprint status label createdAt updatedAt revokedAt')
-      .sort({ createdAt: -1 })
-      .lean()
+    const [keys, keySet] = await Promise.all([
+      DeviceKey.find({ userId: req.user._id })
+        .select('deviceId protocol publicKey fingerprint status label createdAt updatedAt revokedAt')
+        .sort({ createdAt: -1 })
+        .lean(),
+      DeviceKeySet.findOne({ userId: req.user._id }).select('revision').lean()
+    ])
 
     return res.status(200).json({
       success: true,
       count: keys.length,
+      revision: keySet?.revision ?? 0,
       data: keys
     })
   } catch (error) {
     console.error(error)
     return res.status(500).json({ success: false, error: 'Device keys could not be retrieved' })
+  }
+})
+
+router.get('/device-keys/user/:userId', protect, async (req, res) => {
+  const { userId } = req.params
+  if (!isValidObjectId(userId)) {
+    return res.status(400).json({ success: false, error: 'Invalid user ID' })
+  }
+
+  try {
+    const account = await User.findById(userId).select('_id accountStatus').lean()
+    if (!account || account.accountStatus !== 'active') {
+      return res.status(404).json({ success: false, error: 'User not found' })
+    }
+
+    const [keys, keySet] = await Promise.all([
+      DeviceKey.find({ userId, status: 'active' })
+        .select('deviceId protocol publicKey fingerprint')
+        .sort({ createdAt: 1 })
+        .lean(),
+      DeviceKeySet.findOne({ userId }).select('revision').lean()
+    ])
+
+    return res.status(200).json({
+      success: true,
+      count: keys.length,
+      revision: keySet?.revision ?? 0,
+      data: keys
+    })
+  } catch (error) {
+    console.error(error)
+    return res.status(500).json({ success: false, error: 'User device keys could not be retrieved' })
   }
 })
 
