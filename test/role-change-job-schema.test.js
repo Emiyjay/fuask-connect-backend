@@ -23,3 +23,9 @@ test('completed jobs can release the active-user lock by omitting activeUserId',
   const path = RoleChangeJob.schema.path('activeUserId')
   assert.equal(path.options.default, undefined)
 })
+
+test('worker lease token is optional and excluded from ordinary query projections', () => {
+  const path = RoleChangeJob.schema.path('leaseToken')
+  assert.equal(path.options.default, undefined)
+  assert.equal(path.options.select, false)
+})
