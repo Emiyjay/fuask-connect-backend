@@ -8,6 +8,8 @@ const Business = require('../models/Business')
 const Timetable = require('../models/Timetable')
 const ExamSchedule = require('../models/ExamSchedule')
 const ExamScheduleLock = require('../models/ExamScheduleLock')
+const VenueExamLock = require('../models/VenueExamLock')
+const { ensureVenueExamLock, acquireVenueExamLock } = require('../utils/venueExamLock')
 const { ensureExamScheduleLock, acquireExamScheduleLock } = require('../utils/examScheduleLock')
 const { ensureScheduleLock, acquireScheduleLock } = require('../utils/timetableScheduleLock')
 const { runAuditedMutation } = require('../utils/runAuditedMutation')
@@ -20,7 +22,7 @@ test('audited mutation MongoDB transaction integration', { skip: !uri }, async t
   try {
     // Complete model collection and index initialization before opening transactions.
     // This prevents first-use catalog changes from racing the transaction.
-    await Promise.all([Announcement.init(), AuditLog.init(), Business.init(), Timetable.init(), ExamSchedule.init(), ExamScheduleLock.init()])
+    await Promise.all([Announcement.init(), AuditLog.init(), Business.init(), Timetable.init(), ExamSchedule.init(), ExamScheduleLock.init(), VenueExamLock.init()])
     await t.test('announcement and audit record commit together', async () => {
       const actor = new mongoose.Types.ObjectId()
       let created
@@ -184,6 +186,68 @@ test('audited mutation MongoDB transaction integration', { skip: !uri }, async t
         examDate: examDay,
         startTime: '10:00',
         endTime: '11:00'
+      }), 1)
+    })
+
+    await t.test('concurrent exams cannot reserve the same venue across different levels', async () => {
+      const examDay = new Date(Date.UTC(2027, 1, 16))
+      const venue = 'Main Examination Hall'
+      const venueScope = { venue, examDay }
+      await ensureVenueExamLock(venueScope)
+      const actor = new mongoose.Types.ObjectId()
+
+      async function reserve(deptCode, level, courseCode) {
+        const session = await mongoose.startSession()
+        try {
+          await session.withTransaction(async () => {
+            await acquireVenueExamLock(session, venueScope)
+            const nextDay = new Date(examDay.getTime() + 24 * 60 * 60 * 1000)
+            const conflict = await ExamSchedule.exists({
+              examDate: { $gte: examDay, $lt: nextDay },
+              $expr: {
+                $eq: [
+                  { $toLower: { $trim: { input: '$venue' } } },
+                  venue.toLocaleLowerCase('en-US')
+                ]
+              },
+              startTime: { $lt: '12:00' },
+              endTime: { $gt: '11:00' }
+            }).session(session)
+            if (conflict) {
+              const error = new Error('venue overlap')
+              error.code = 'VENUE_EXAM_CONFLICT'
+              throw error
+            }
+            await ExamSchedule.create([{
+              deptCode,
+              facultyCode: 'TEST',
+              level,
+              courseCode,
+              courseTitle: 'Venue concurrency test',
+              examDate: examDay,
+              startTime: '11:00',
+              endTime: '12:00',
+              venue,
+              createdBy: actor
+            }], { session })
+          })
+          return true
+        } finally {
+          await session.endSession()
+        }
+      }
+
+      const outcomes = await Promise.allSettled([
+        reserve('VENUEDEPTA', '200L', 'VENUE101'),
+        reserve('VENUEDEPTB', '300L', 'VENUE201')
+      ])
+      assert.equal(outcomes.filter(item => item.status === 'fulfilled').length, 1)
+      assert.equal(outcomes.filter(item => item.status === 'rejected' && item.reason.code === 'VENUE_EXAM_CONFLICT').length, 1)
+      assert.equal(await ExamSchedule.countDocuments({
+        examDate: examDay,
+        venue: 'Main Examination Hall',
+        startTime: '11:00',
+        endTime: '12:00'
       }), 1)
     })
 
