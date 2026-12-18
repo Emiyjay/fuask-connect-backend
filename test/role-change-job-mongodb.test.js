@@ -211,6 +211,41 @@ test('RoleChangeJob MongoDB integration', { skip: !uri }, async t => {
       assert.equal(auditCount, 2)
     })
 
+    await t.test('out-of-department student status changes are rejected before any audit write', async () => {
+      const serial = String(Math.floor(Math.random() * 10000)).padStart(4, '0')
+      const user = await User.create({
+        email: `status-scope-${randomUUID()}@example.test`,
+        passwordHash: 'test-only-password-hash',
+        displayName: 'Out of Scope Student',
+        matricNumber: `FUAS/CPC/CSE/26/${serial}`,
+        role: 'student',
+        roles: ['student'],
+        department: 'Cyber Security',
+        faculty: 'Faculty of Computing',
+        facultyCode: 'CPC',
+        deptCode: 'CSE',
+        enrollmentYear: 2026,
+        tokenVersion: 2,
+        isVerified: true
+      })
+
+      await assert.rejects(
+        updateStudentAccountStatus({
+          userId: user._id,
+          accountStatus: 'suspended',
+          actorId: user._id,
+          authorizeTarget: target => target.deptCode === 'MED'
+        }),
+        error => error.code === 'STATUS_TARGET_OUT_OF_SCOPE' && error.status === 403
+      )
+
+      const persisted = await User.findById(user._id)
+      const auditCount = await AuditLog.countDocuments({ targetId: user._id, action: /^user\.status\./ })
+      assert.equal(persisted.accountStatus, 'active')
+      assert.equal(persisted.tokenVersion, 2)
+      assert.equal(auditCount, 0)
+    })
+
     await t.test('student status update rolls back account and audit writes if completion audit fails', async () => {
       const serial = String(Math.floor(Math.random() * 10000)).padStart(4, '0')
       const user = await User.create({
