@@ -7,6 +7,7 @@ const Group = require('../models/Group')
 const GroupMembership = require('../models/GroupMembership')
 const { protect, hasRole } = require('../middleware/auth')
 const { uploadFields } = require('../middleware/upload')
+const { discardUploadedAssets } = require('../utils/cloudinaryAssets')
 const { sendPushToMany } = require('../utils/sendPush')
 const { RESTRICTED_GROUP_TYPES, canManageGroup } = require('../utils/groupAuthorization')
 
@@ -30,25 +31,34 @@ async function getGroupAccess(groupId, userId, user) {
 }
 
 router.post('/', protect, ...uploadFields('media', 'fuask-connect/posts', 5), async (req, res) => {
+  let postPersisted = false
   try {
     const { groupId, content } = req.body
-    if (!groupId || !content || content.trim().length === 0) {
+    if (!groupId || typeof content !== 'string' || content.trim().length === 0) {
+      await discardUploadedAssets(req.uploadedFiles)
       return res.status(400).json({ success: false, error: 'groupId and content are required' })
     }
 
     const { group, canPost } = await getGroupAccess(groupId, req.user._id, req.user)
     if (!group) {
+      await discardUploadedAssets(req.uploadedFiles)
       return res.status(404).json({ success: false, error: 'Group not found' })
     }
     if (!canPost) {
+      await discardUploadedAssets(req.uploadedFiles)
       return res.status(403).json({ success: false, error: 'You are not authorized to post in this group' })
     }
 
-    const media = (req.uploadedFiles || []).map(f => ({ url: f.url, type: f.type }))
+    const media = (req.uploadedFiles || []).map(file => ({
+      url: file.url,
+      type: file.type,
+      publicId: file.publicId,
+      resourceType: file.resourceType
+    }))
 
     const post = await Post.create({ groupId, authorId: req.user._id, content: content.trim(), media })
+    postPersisted = true
 
-    // announcements (restricted group types) push-notify every member
     if (RESTRICTED_GROUP_TYPES.includes(group.type)) {
       const members = await GroupMembership.find({ groupId, userId: { $ne: req.user._id } })
         .populate('userId', 'fcmToken')
@@ -58,6 +68,7 @@ router.post('/', protect, ...uploadFields('media', 'fuask-connect/posts', 5), as
 
     res.status(201).json({ success: true, data: post })
   } catch (error) {
+    if (!postPersisted) await discardUploadedAssets(req.uploadedFiles)
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to create post' })
   }
@@ -153,6 +164,7 @@ router.delete('/:id', protect, async (req, res) => {
 
     await Comment.deleteMany({ postId: post._id })
     await Post.deleteOne({ _id: post._id })
+    await discardUploadedAssets(post.media)
 
     res.status(200).json({ success: true, message: 'Post deleted' })
   } catch (error) {
