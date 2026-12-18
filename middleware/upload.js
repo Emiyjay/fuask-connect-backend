@@ -50,6 +50,8 @@ function uploadToCloudinary(folder) {
           return res.status(500).json({ success: false, error: 'File upload failed' })
         }
         req.file.path = result.secure_url
+        req.file.publicId = result.public_id
+        req.file.resourceType = result.resource_type
         next()
       }
     )
