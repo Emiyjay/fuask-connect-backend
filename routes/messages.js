@@ -14,6 +14,14 @@ const { normalizeLegacyPublicKey } = require('../utils/legacyPublicKey')
 const { validateDeviceKeyInput } = require('../utils/deviceKeyInput')
 const { recordAudit } = require('../utils/audit')
 
+const deviceKeyRegistrationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many device-key registration attempts. Try again later.' }
+})
+
 const messageLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,
@@ -82,7 +90,7 @@ router.put('/public-key', protect, async (req, res) => {
 })
 
 
-router.post('/device-keys', protect, async (req, res) => {
+router.post('/device-keys', protect, deviceKeyRegistrationLimiter, async (req, res) => {
   const validation = validateDeviceKeyInput(req.body)
   if (!validation.ok) {
     return res.status(400).json({ success: false, error: validation.error })
