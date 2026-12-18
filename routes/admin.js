@@ -10,6 +10,7 @@ const { protect, hasRole } = require('../middleware/auth')
 const { syncStaffGroups } = require('../utils/groupSync')
 const { recordAudit } = require('../utils/audit')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
+const { replacePrimaryRole } = require('../utils/roleAssignment')
 
 
 function canManageStatus(req, res, next) {
@@ -205,8 +206,7 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
       }
     })
 
-    targetUser.role = role
-    targetUser.roles = [role]
+    replacePrimaryRole(targetUser, role)
     targetUser.tokenVersion += 1
     await targetUser.save()
 
