@@ -208,9 +208,14 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
 
     replacePrimaryRole(targetUser, role)
     targetUser.tokenVersion += 1
-    await targetUser.save()
 
+    // Reconcile group memberships before committing the new account role.
+    // If sync fails partway, the persisted account retains its old role;
+    // institutional authorization independently checks that current role.
+    // This is fail-closed, not a cross-document transaction.
     await syncStaffGroups(targetUser)
+
+    await targetUser.save()
 
     await recordAudit({
       actor: req.user._id,
