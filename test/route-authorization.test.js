@@ -224,6 +224,31 @@ test('route authorization boundaries reject cross-scope and unauthorized request
   })
   assert.equal(ordinaryStudentAdminDenied.status, 403)
 
+  const marketplaceVerifyStudentDenied = await requestRoute('../routes/marketplace', cseStudent, 'PATCH', '/businesses/not-an-object-id/verify', {
+    decision: 'approved'
+  })
+  assert.equal(marketplaceVerifyStudentDenied.status, 403)
+
+  const marketplaceVerifyInvalidId = await requestRoute('../routes/marketplace', superAdmin, 'PATCH', '/businesses/not-an-object-id/verify', {
+    decision: 'approved'
+  })
+  assert.equal(marketplaceVerifyInvalidId.status, 400)
+
+  const marketplacePromotionStudentDenied = await requestRoute('../routes/marketplace', cseStudent, 'PATCH', '/businesses/not-an-object-id/feature', {
+    enabled: true, days: 7
+  })
+  assert.equal(marketplacePromotionStudentDenied.status, 403)
+
+  const marketplacePromotionInvalidDays = await requestRoute('../routes/marketplace', superAdmin, 'PATCH', '/businesses/507f1f77bcf86cd799439011/feature', {
+    enabled: true, days: 31
+  })
+  assert.equal(marketplacePromotionInvalidDays.status, 400)
+
+  const marketplacePromotionInvalidEnabled = await requestRoute('../routes/marketplace', superAdmin, 'PATCH', '/businesses/507f1f77bcf86cd799439011/feature', {
+    enabled: 'true', days: 7
+  })
+  assert.equal(marketplacePromotionInvalidEnabled.status, 400)
+
   const ordinaryStudentRecoveryQueueDenied = await requestRoute('../routes/admin', cseStudent, 'GET', '/role-changes')
   assert.equal(ordinaryStudentRecoveryQueueDenied.status, 403)
 
