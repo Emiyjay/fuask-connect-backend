@@ -276,11 +276,14 @@ router.post('/exams', async (req, res) => {
     const parsedDate = new Date(examDate)
     if (Number.isNaN(parsedDate.getTime())) return res.status(400).json({ success: false, error: 'Invalid exam date' })
     const date = new Date(Date.UTC(parsedDate.getUTCFullYear(), parsedDate.getUTCMonth(), parsedDate.getUTCDate()))
+    const cleanVenue = venue.trim()
+    const venueKey = cleanVenue.toLocaleLowerCase('en-US')
     const examScope = { deptCode: department.deptCode, level, examDay: date }
-    const venueScope = { venue, examDay: date }
+    const venueScope = { venue: cleanVenue, examDay: date }
     await Promise.all([ensureExamScheduleLock(examScope), ensureVenueExamLock(venueScope)])
 
     const exam = await runAuditedMutation(async session => {
+      // All exam creation paths acquire locks in this order: level/date, then venue/date.
       await acquireExamScheduleLock(session, examScope)
       await acquireVenueExamLock(session, venueScope)
       const nextDay = new Date(date.getTime() + 24 * 60 * 60 * 1000)
@@ -297,25 +300,24 @@ router.post('/exams', async (req, res) => {
         throw error
       }
 
-      const venuePattern = new RegExp('^' + venue.trim().replace(/[.*+?^\\{}()|[\]\\]/g, '\\    const examScope = { deptCode: department.deptCode, level, examDay: date }
-    await ensureExamScheduleLock(examScope)
-
-    const exam = await runAuditedMutation(async session => {
-      await acquireExamScheduleLock(session, examScope)
-      const nextDay = new Date(date.getTime() + 24 * 60 * 60 * 1000)
-      const conflict = await ExamSchedule.exists({
-        deptCode: department.deptCode,
-        level,
+      const venueConflict = await ExamSchedule.exists({
         examDate: { $gte: date, $lt: nextDay },
+        $expr: {
+          $eq: [
+            { $toLower: { $trim: { input: '$venue' } } },
+            venueKey
+          ]
+        },
         startTime: { $lt: endTime },
         endTime: { $gt: startTime }
       }).session(session)
-      if (conflict) {
-        const error = new Error('This examination overlaps another examination for the selected level and date.')
+      if (venueConflict) {
+        const error = new Error('This venue is already assigned to an overlapping examination on the selected date.')
         error.status = 409
         throw error
       }
-') + '      const [created] = await ExamSchedule.create([{
+
+      const [created] = await ExamSchedule.create([{
         deptCode: department.deptCode,
         facultyCode: department.facultyCode,
         level,
@@ -324,7 +326,7 @@ router.post('/exams', async (req, res) => {
         examDate: date,
         startTime,
         endTime,
-        venue: venue.trim(),
+        venue: cleanVenue,
         createdBy: req.user._id
       }], { session })
       return {
