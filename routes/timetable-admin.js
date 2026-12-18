@@ -7,6 +7,7 @@ const { ensureScheduleLock, acquireScheduleLock } = require('../utils/timetableS
 const { runAuditedMutation } = require('../utils/runAuditedMutation')
 const ExamSchedule = require('../models/ExamSchedule')
 const { ensureExamScheduleLock, acquireExamScheduleLock } = require('../utils/examScheduleLock')
+const { ensureVenueExamLock, acquireVenueExamLock } = require('../utils/venueExamLock')
 const TimetableDocument = require('../models/TimetableDocument')
 const cloudinary = require('../config/cloudinary')
 const { protect, hasRole } = require('../middleware/auth')
@@ -276,6 +277,27 @@ router.post('/exams', async (req, res) => {
     if (Number.isNaN(parsedDate.getTime())) return res.status(400).json({ success: false, error: 'Invalid exam date' })
     const date = new Date(Date.UTC(parsedDate.getUTCFullYear(), parsedDate.getUTCMonth(), parsedDate.getUTCDate()))
     const examScope = { deptCode: department.deptCode, level, examDay: date }
+    const venueScope = { venue, examDay: date }
+    await Promise.all([ensureExamScheduleLock(examScope), ensureVenueExamLock(venueScope)])
+
+    const exam = await runAuditedMutation(async session => {
+      await acquireExamScheduleLock(session, examScope)
+      await acquireVenueExamLock(session, venueScope)
+      const nextDay = new Date(date.getTime() + 24 * 60 * 60 * 1000)
+      const levelConflict = await ExamSchedule.exists({
+        deptCode: department.deptCode,
+        level,
+        examDate: { $gte: date, $lt: nextDay },
+        startTime: { $lt: endTime },
+        endTime: { $gt: startTime }
+      }).session(session)
+      if (levelConflict) {
+        const error = new Error('This examination overlaps another examination for the selected level and date.')
+        error.status = 409
+        throw error
+      }
+
+      const venuePattern = new RegExp('^' + venue.trim().replace(/[.*+?^\\{}()|[\]\\]/g, '\\    const examScope = { deptCode: department.deptCode, level, examDay: date }
     await ensureExamScheduleLock(examScope)
 
     const exam = await runAuditedMutation(async session => {
@@ -290,6 +312,120 @@ router.post('/exams', async (req, res) => {
       }).session(session)
       if (conflict) {
         const error = new Error('This examination overlaps another examination for the selected level and date.')
+        error.status = 409
+        throw error
+      }
+') + '      const [created] = await ExamSchedule.create([{
+        deptCode: department.deptCode,
+        facultyCode: department.facultyCode,
+        level,
+        courseCode: courseCode.trim().toUpperCase(),
+        courseTitle: courseTitle.trim(),
+        examDate: date,
+        startTime,
+        endTime,
+        venue: venue.trim(),
+        createdBy: req.user._id
+      }], { session })
+      return {
+        result: created,
+        audit: { actor: req.user._id, action: 'timetable.exam.created', targetType: 'ExamSchedule', targetId: created._id, metadata: { deptCode: department.deptCode, level, courseCode: created.courseCode, examDate: date.toISOString() } }
+      }
+    })
+    res.status(201).json({ success: true, data: exam })
+  } catch (error) {
+    console.error(error)
+    if (error.status) return res.status(error.status).json({ success: false, error: error.message })
+    res.status(500).json({ success: false, error: 'Failed to schedule exam' })
+  }
+})
+
+router.delete('/exams/:id', async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid exam ID' })
+    }
+    const exam = await ExamSchedule.findById(req.params.id)
+    if (!exam || !canManageDepartment(req, exam.deptCode)) return res.status(404).json({ success: false, error: 'Exam not found in an authorized department' })
+    await runAuditedMutation(async session => {
+      await ExamSchedule.deleteOne({ _id: exam._id }, { session })
+      return {
+        result: true,
+        audit: { actor: req.user._id, action: 'timetable.exam.deleted', targetType: 'ExamSchedule', targetId: exam._id, metadata: { deptCode: exam.deptCode, level: exam.level, courseCode: exam.courseCode } }
+      }
+    })
+    res.json({ success: true, message: 'Exam removed' })
+  } catch (error) {
+    console.error(error)
+    res.status(500).json({ success: false, error: 'Failed to remove exam' })
+  }
+})
+
+router.post('/document', uploadField('file', 'fuask-connect/timetables'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ success: false, error: 'A PDF file is required' })
+    if (req.file.mimetype !== 'application/pdf') {
+      await discardUploadedAsset(req.file)
+      return res.status(400).json({ success: false, error: 'Only PDF timetable documents are allowed' })
+    }
+    const department = resolveDepartment(req, req.body.deptCode, res)
+    if (!department) {
+      await discardUploadedAsset(req.file)
+      return
+    }
+    const { level } = req.body
+    if (!validLevel(level)) {
+      await discardUploadedAsset(req.file)
+      return res.status(400).json({ success: false, error: 'A valid academic level is required' })
+    }
+
+    const previous = await TimetableDocument.findOne({ deptCode: department.deptCode, level })
+    const doc = await runAuditedMutation(async session => {
+      const updated = await TimetableDocument.findOneAndUpdate(
+        { deptCode: department.deptCode, level },
+        {
+          deptCode: department.deptCode,
+          facultyCode: department.facultyCode,
+          level,
+          fileUrl: req.file.path,
+          publicId: req.file.publicId || null,
+          resourceType: req.file.resourceType || 'raw',
+          uploadedBy: req.user._id
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true, session }
+      )
+      return {
+        result: updated,
+        audit: { actor: req.user._id, action: 'timetable.document.uploaded', targetType: 'TimetableDocument', targetId: updated._id, metadata: { deptCode: department.deptCode, level, replacedDocument: Boolean(previous) } }
+      }
+    })
+
+    if (previous?.publicId && previous.publicId !== req.file.publicId) {
+      try {
+        await cloudinary.uploader.destroy(previous.publicId, { resource_type: previous.resourceType || 'raw' })
+      } catch (cleanupError) {
+        console.error('Previous timetable document cleanup failed', cleanupError)
+      }
+    }
+    res.json({ success: true, data: doc })
+  } catch (error) {
+    console.error(error)
+    await discardUploadedAsset(req.file)
+    if (error.status) return res.status(error.status).json({ success: false, error: error.message })
+    res.status(500).json({ success: false, error: 'Failed to upload timetable document' })
+  }
+})
+
+module.exports = router
+, 'i')
+      const venueConflict = await ExamSchedule.exists({
+        examDate: { $gte: date, $lt: nextDay },
+        venue: venuePattern,
+        startTime: { $lt: endTime },
+        endTime: { $gt: startTime }
+      }).session(session)
+      if (venueConflict) {
+        const error = new Error('This venue is already assigned to an overlapping examination on the selected date.')
         error.status = 409
         throw error
       }
