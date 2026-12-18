@@ -79,6 +79,24 @@ test('version 2 message send enforces ownership, complete key set and revision f
       { userId: recipientId, revision: 1, fence: 0 }
     ])
 
+    await t.test('returns owner revision and authenticated public recipient device set', async () => {
+      const ownResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/messages/device-keys`)
+      const ownBody = await ownResponse.json()
+      assert.equal(ownResponse.status, 200)
+      assert.equal(ownBody.revision, 1)
+      assert.equal(ownBody.count, 1)
+      assert.equal(ownBody.data[0].deviceId, senderDeviceId)
+
+      const recipientResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/messages/device-keys/user/${recipientId}`)
+      const recipientBody = await recipientResponse.json()
+      assert.equal(recipientResponse.status, 200)
+      assert.equal(recipientBody.revision, 1)
+      assert.equal(recipientBody.count, 1)
+      assert.equal(recipientBody.data[0].deviceId, recipientDeviceId)
+      assert.equal(recipientBody.data[0].fingerprint, recipientFingerprint)
+      assert.equal(Object.hasOwn(recipientBody.data[0], 'status'), false)
+    })
+
     await t.test('accepts complete envelopes for current active device sets', async () => {
       const response = await send(requestBody())
       const body = await response.json()
