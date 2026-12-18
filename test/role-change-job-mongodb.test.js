@@ -1,6 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const mongoose = require('mongoose')
+const { randomUUID } = require('node:crypto')
 const RoleChangeJob = require('../models/RoleChangeJob')
 
 const uri = process.env.MONGODB_TEST_URI
@@ -20,9 +21,9 @@ function jobInput(userId, overrides = {}) {
 }
 
 test('RoleChangeJob MongoDB integration', { skip: !uri }, async t => {
-  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 })
+  const isolatedDbName = `fuask_connect_ci_${randomUUID().replace(/-/g, '')}`
+  await mongoose.connect(uri, { dbName: isolatedDbName, serverSelectionTimeoutMS: 10000 })
   try {
-    await RoleChangeJob.deleteMany({})
     await RoleChangeJob.init()
 
     await t.test('unique sparse index prevents two active jobs for one account', async () => {
@@ -89,7 +90,8 @@ test('RoleChangeJob MongoDB integration', { skip: !uri }, async t => {
       await RoleChangeJob.deleteMany({ _id: job._id })
     })
   } finally {
-    await RoleChangeJob.deleteMany({})
+    // Drop only this test run's isolated database; never clear a shared database.
+    await mongoose.connection.dropDatabase()
     await mongoose.disconnect()
   }
 })
