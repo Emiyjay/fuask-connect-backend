@@ -6,6 +6,7 @@ const ExamScheduleLock = require('../models/ExamScheduleLock')
 const VenueExamLock = require('../models/VenueExamLock')
 const RoleChangeJob = require('../models/RoleChangeJob')
 const DeviceKey = require('../models/DeviceKey')
+const DeviceKeySet = require('../models/DeviceKeySet')
 const { verifyIndexDefinitions } = require('../utils/indexVerification')
 
 const criticalIndexes = [
@@ -38,6 +39,12 @@ const criticalIndexes = [
     collection: DeviceKey.collection.collectionName,
     name: 'unique_user_device_key',
     key: { userId: 1, deviceId: 1 },
+    unique: true
+  }
+,  {
+    collection: DeviceKeySet.collection.collectionName,
+    name: 'unique_device_key_set_user',
+    key: { userId: 1 },
     unique: true
   }
 ]
