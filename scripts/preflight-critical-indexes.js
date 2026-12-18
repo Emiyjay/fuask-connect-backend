@@ -6,6 +6,7 @@ const ExamScheduleLock = require('../models/ExamScheduleLock')
 const VenueExamLock = require('../models/VenueExamLock')
 const RoleChangeJob = require('../models/RoleChangeJob')
 const DeviceKey = require('../models/DeviceKey')
+const DeviceKeySet = require('../models/DeviceKeySet')
 
 const checks = [
   {
@@ -33,6 +34,11 @@ const checks = [
     label: 'user device key identity',
     model: DeviceKey,
     fields: ['userId', 'deviceId']
+  }
+,  {
+    label: 'per-user device key-set state',
+    model: DeviceKeySet,
+    fields: ['userId']
   }
 ]
 
