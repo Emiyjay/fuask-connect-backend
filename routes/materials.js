@@ -2,7 +2,7 @@ const express = require('express')
 const router = express.Router()
 const Material = require('../models/Material')
 const { uploadField } = require('../middleware/upload')
-const { protect } = require('../middleware/auth')
+const { protect, hasRole } = require('../middleware/auth')
 const GroupMembership = require('../models/GroupMembership')
 
 router.post('/upload', protect, ...uploadField('file', 'fuask-connect/materials'), async (req, res) => {
@@ -65,7 +65,7 @@ router.get('/general', protect, async (req, res) => {
 router.get('/group/:groupId', protect, async (req, res) => {
   try {
     const membership = await GroupMembership.findOne({ groupId: req.params.groupId, userId: req.user._id })
-    if (!membership && req.user.role !== 'super_admin') {
+    if (!membership && !hasRole(req.user, 'super_admin')) {
       return res.status(403).json({ success: false, error: 'You do not have access to this group' })
     }
     const materials = await Material.find({ groupId: req.params.groupId, scope: 'cohort', isPrivate: false }).sort({ createdAt: -1 })
