@@ -63,6 +63,7 @@ test('HTTP device registration and revocation serialize against v2 message sends
     protocol: 'nacl-box-v1',
     receiverId: recipientId.toString(),
     senderDeviceId,
+    senderKeyFingerprint: senderFingerprint,
     senderDeviceKeySetVersion: senderRevision,
     recipientDeviceKeySetVersion: recipientRevision,
     envelopes: [
