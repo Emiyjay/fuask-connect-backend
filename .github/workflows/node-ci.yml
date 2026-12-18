@@ -47,10 +47,8 @@ jobs:
           node-version: '22.x'
           cache: npm
 
-      # The existing package-lock.json is currently out of sync with package.json.
-      # npm install keeps this CI run usable while a deterministic lockfile refresh is prepared.
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
+      - name: Install dependencies from lockfile
+        run: npm ci --no-audit --no-fund
 
       - name: Run tests
         run: npm test
