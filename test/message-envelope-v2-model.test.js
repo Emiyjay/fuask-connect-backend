@@ -16,8 +16,6 @@ function v2Message(overrides = {}) {
   return new Message({
     senderId: new mongoose.Types.ObjectId(),
     receiverId: new mongoose.Types.ObjectId(),
-    ciphertext: 'legacy-fields-remain-required-for-v1-compat',
-    nonce: 'legacy-nonce',
     encryptionVersion: 2,
     protocol: 'nacl-box-v1',
     senderDeviceId: 'sender_device_identifier',
