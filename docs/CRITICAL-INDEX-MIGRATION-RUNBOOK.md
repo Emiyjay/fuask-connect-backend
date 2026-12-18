@@ -54,7 +54,7 @@ Confirm the actual collection names from the connected database and the model ma
 
 Proceed only when all preflight checks are clear, the backup is verified, the target database is confirmed, and the change is approved.
 
-1. Pause or restrict writes that create/update timetable schedules, exam schedules, venue bookings, and role-change jobs. Keep the application in a documented maintenance state.
+1. Pause or restrict writes that create/update timetable schedules, exam schedules, venue bookings, role-change jobs, and device-key registrations/revocations. Keep the application in a documented maintenance state.
 2. Connect with the approved database operator identity.
 3. Confirm the database name interactively:
 
