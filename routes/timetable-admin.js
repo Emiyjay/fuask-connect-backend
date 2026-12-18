@@ -3,6 +3,7 @@ const mongoose = require('mongoose')
 const router = express.Router()
 
 const Timetable = require('../models/Timetable')
+const { ensureScheduleLock, acquireScheduleLock } = require('../utils/timetableScheduleLock')
 const { runAuditedMutation } = require('../utils/runAuditedMutation')
 const ExamSchedule = require('../models/ExamSchedule')
 const TimetableDocument = require('../models/TimetableDocument')
@@ -120,11 +121,10 @@ router.post('/classes', async (req, res) => {
     if (!department) return
     const { level, courseCode, courseTitle, dayOfWeek, startTime, endTime, venue, lecturerName } = req.body
 
-    if (await hasClassConflict({ deptCode: department.deptCode, level, dayOfWeek, startTime, endTime })) {
-      return res.status(409).json({ success: false, error: 'This class overlaps another class for the selected level.' })
-    }
+    await ensureScheduleLock({ deptCode: department.deptCode, level, dayOfWeek })
 
     const entry = await runAuditedMutation(async session => {
+      await acquireScheduleLock(session, { deptCode: department.deptCode, level, dayOfWeek })
       const conflict = await Timetable.exists({
         deptCode: department.deptCode, level, dayOfWeek,
         startTime: { $lt: endTime }, endTime: { $gt: startTime }
@@ -165,34 +165,61 @@ router.patch('/classes/:id', async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, error: 'Invalid timetable entry ID' })
     }
-    const entry = await Timetable.findById(req.params.id)
-    if (!entry || !canManageDepartment(req, entry.deptCode)) return res.status(404).json({ success: false, error: 'Class not found in an authorized department' })
-
-    const allowed = ['level', 'courseCode', 'courseTitle', 'dayOfWeek', 'startTime', 'endTime', 'venue', 'lecturerName']
-    for (const key of allowed) {
-      if (req.body[key] !== undefined) entry[key] = req.body[key]
+    const snapshot = await Timetable.findById(req.params.id)
+    if (!snapshot || !canManageDepartment(req, snapshot.deptCode)) {
+      return res.status(404).json({ success: false, error: 'Class not found in an authorized department' })
     }
-    const department = getDepartmentByCode(entry.deptCode)
-    if (!department) return res.status(400).json({ success: false, error: 'Invalid department assignment' })
-    entry.facultyCode = department.facultyCode
-
-    if (!validateClassFields(entry, res)) return
-    if (await hasClassConflict({
-      deptCode: entry.deptCode,
-      level: entry.level,
-      dayOfWeek: entry.dayOfWeek,
-      startTime: entry.startTime,
-      endTime: entry.endTime,
-      excludeId: entry._id
-    })) {
-      return res.status(409).json({ success: false, error: 'This update would overlap another class for the selected level.' })
+    if ((req.body.level !== undefined && req.body.level !== snapshot.level) ||
+        (req.body.dayOfWeek !== undefined && req.body.dayOfWeek !== snapshot.dayOfWeek)) {
+      return res.status(400).json({ success: false, error: 'Changing a class level or day is not supported. Delete and recreate it in the intended schedule.' })
     }
 
-    entry.courseCode = entry.courseCode.trim().toUpperCase()
-    entry.courseTitle = entry.courseTitle.trim()
-    entry.venue = entry.venue.trim()
-    if (typeof entry.lecturerName !== 'string') entry.lecturerName = ''
+    const scope = { deptCode: snapshot.deptCode, level: snapshot.level, dayOfWeek: snapshot.dayOfWeek }
+    await ensureScheduleLock(scope)
     const updated = await runAuditedMutation(async session => {
+      await acquireScheduleLock(session, scope)
+      const entry = await Timetable.findById(req.params.id).session(session)
+      if (!entry || entry.deptCode !== scope.deptCode || entry.level !== scope.level || entry.dayOfWeek !== scope.dayOfWeek) {
+        const error = new Error('Class schedule changed while the update was being prepared')
+        error.status = 409
+        throw error
+      }
+
+      const allowed = ['courseCode', 'courseTitle', 'startTime', 'endTime', 'venue', 'lecturerName']
+      for (const key of allowed) {
+        if (req.body[key] !== undefined) entry[key] = req.body[key]
+      }
+      const department = getDepartmentByCode(entry.deptCode)
+      if (!department) {
+        const error = new Error('Invalid department assignment')
+        error.status = 400
+        throw error
+      }
+      entry.facultyCode = department.facultyCode
+      if (!validateClassFields(entry, res)) {
+        const error = new Error('Invalid timetable class fields')
+        error.status = 400
+        throw error
+      }
+
+      const conflict = await Timetable.exists({
+        deptCode: entry.deptCode,
+        level: entry.level,
+        dayOfWeek: entry.dayOfWeek,
+        startTime: { $lt: entry.endTime },
+        endTime: { $gt: entry.startTime },
+        _id: { $ne: entry._id }
+      }).session(session)
+      if (conflict) {
+        const error = new Error('This update would overlap another class for the selected level.')
+        error.status = 409
+        throw error
+      }
+
+      entry.courseCode = entry.courseCode.trim().toUpperCase()
+      entry.courseTitle = entry.courseTitle.trim()
+      entry.venue = entry.venue.trim()
+      if (typeof entry.lecturerName !== 'string') entry.lecturerName = ''
       await entry.save({ session })
       return {
         result: entry,
@@ -202,6 +229,7 @@ router.patch('/classes/:id', async (req, res) => {
     res.json({ success: true, data: updated })
   } catch (error) {
     console.error(error)
+    if (error.status) return res.status(error.status).json({ success: false, error: error.message })
     res.status(500).json({ success: false, error: 'Failed to update class' })
   }
 })
