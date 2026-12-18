@@ -5,6 +5,8 @@ const { randomUUID } = require('node:crypto')
 const Announcement = require('../models/Announcement')
 const AuditLog = require('../models/AuditLog')
 const Business = require('../models/Business')
+const Timetable = require('../models/Timetable')
+const { ensureScheduleLock, acquireScheduleLock } = require('../utils/timetableScheduleLock')
 const { runAuditedMutation } = require('../utils/runAuditedMutation')
 
 const uri = process.env.MONGODB_TEST_URI
@@ -15,7 +17,7 @@ test('audited mutation MongoDB transaction integration', { skip: !uri }, async t
   try {
     // Complete model collection and index initialization before opening transactions.
     // This prevents first-use catalog changes from racing the transaction.
-    await Promise.all([Announcement.init(), AuditLog.init(), Business.init()])
+    await Promise.all([Announcement.init(), AuditLog.init(), Business.init(), Timetable.init()])
     await t.test('announcement and audit record commit together', async () => {
       const actor = new mongoose.Types.ObjectId()
       let created
@@ -74,6 +76,54 @@ test('audited mutation MongoDB transaction integration', { skip: !uri }, async t
       assert.ok(persisted)
       assert.equal(persisted.publicId, 'test/business-image')
       assert.equal(await AuditLog.countDocuments({ targetId: business._id, action: 'business.submitted' }), 1)
+    })
+
+    await t.test('concurrent overlapping class creations serialize on the schedule lock', async () => {
+      const scope = { deptCode: 'CYS', level: '200L', dayOfWeek: 'Monday' }
+      await ensureScheduleLock(scope)
+      const actor = new mongoose.Types.ObjectId()
+
+      async function attemptCreate(courseCode) {
+        const session = await mongoose.startSession()
+        try {
+          let created = false
+          await session.withTransaction(async () => {
+            await acquireScheduleLock(session, scope)
+            const conflict = await Timetable.exists({
+              ...scope,
+              startTime: { $lt: '10:00' },
+              endTime: { $gt: '09:00' }
+            }).session(session)
+            if (conflict) {
+              const error = new Error('overlap')
+              error.code = 'SCHEDULE_CONFLICT'
+              throw error
+            }
+            await Timetable.create([{
+              ...scope,
+              facultyCode: 'FC',
+              courseCode,
+              courseTitle: 'Concurrency test',
+              startTime: '09:00',
+              endTime: '10:00',
+              venue: 'Test Hall',
+              createdBy: actor
+            }], { session })
+            created = true
+          })
+          return created
+        } finally {
+          await session.endSession()
+        }
+      }
+
+      const outcomes = await Promise.allSettled([
+        attemptCreate('LOCK101'),
+        attemptCreate('LOCK102')
+      ])
+      assert.equal(outcomes.filter(item => item.status === 'fulfilled').length, 1)
+      assert.equal(outcomes.filter(item => item.status === 'rejected' && item.reason.code === 'SCHEDULE_CONFLICT').length, 1)
+      assert.equal(await Timetable.countDocuments({ ...scope, startTime: '09:00', endTime: '10:00' }), 1)
     })
 
     await t.test('invalid audit record rolls back announcement creation', async () => {
