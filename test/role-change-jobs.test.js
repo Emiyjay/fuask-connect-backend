@@ -47,7 +47,7 @@ function makeFixture(overrides = {}) {
           job.leaseToken === filter.leaseToken ? { _id: job._id } : null
       },
       async updateOne(filter, update) {
-        events.push(`job:update:${update.$set.status}`)
+        events.push(`job:update:${update.$set.status || 'fence'}`)
         if (job._id !== filter._id || job.status !== filter.status || job.leaseToken !== filter.leaseToken) {
           return { matchedCount: 0 }
         }
@@ -69,6 +69,15 @@ function makeFixture(overrides = {}) {
       if (overrides.auditError) throw overrides.auditError
     },
     createLeaseToken: () => overrides.leaseToken || 'lease-worker-a',
+    async startSession() {
+      return {
+        async withTransaction(callback) {
+          if (overrides.beforeTransaction) await overrides.beforeTransaction(job)
+          return callback()
+        },
+        async endSession() {}
+      }
+    },
     now: () => new Date('2026-12-18T00:00:00.000Z')
   }
   return { events, job, user, dependencies }
@@ -79,6 +88,7 @@ test('role-change job synchronizes, saves, audits, then conditionally completes'
   const result = await executeRoleChangeJob(fixture.job._id, fixture.dependencies)
 
   assert.equal(fixture.events[0], 'job:claim')
+  assert.equal(fixture.events[1], 'job:update:fence')
   assert.equal(fixture.events.includes('groups:sync'), true)
   assert.equal(fixture.events.includes('user:save'), true)
   assert.equal(fixture.events.includes('audit'), true)
@@ -165,8 +175,8 @@ test('retry after post-save audit failure completes without a second token-versi
 
 test('expired worker cannot save the user or overwrite a reclaimed job', async () => {
   const fixture = makeFixture({
-    onSync(job) {
-      // Simulate worker B atomically reclaiming the expired lease.
+    beforeTransaction(job) {
+      // Simulate worker B reclaiming before worker A enters its transaction.
       job.leaseToken = 'lease-worker-b'
       job.lockedAt = new Date('2026-12-18T00:06:00.000Z')
       job.status = 'processing'
@@ -187,8 +197,10 @@ test('expired worker cannot save the user or overwrite a reclaimed job', async (
 test('lease ownership is checked before processing and immediately before account save', async () => {
   const fixture = makeFixture()
   await executeRoleChangeJob(fixture.job._id, fixture.dependencies)
-  const checks = fixture.events.filter(event => event === 'job:lease-check').length
-  assert.ok(checks >= 3)
+  const fenceIndex = fixture.events.indexOf('job:update:fence')
+  const syncIndex = fixture.events.indexOf('groups:sync')
+  const completionIndex = fixture.events.indexOf('job:update:completed')
+  assert.ok(fenceIndex >= 0 && fenceIndex < syncIndex && syncIndex < completionIndex)
 })
 
 
