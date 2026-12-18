@@ -6,6 +6,7 @@ const Timetable = require('../models/Timetable')
 const { ensureScheduleLock, acquireScheduleLock } = require('../utils/timetableScheduleLock')
 const { runAuditedMutation } = require('../utils/runAuditedMutation')
 const ExamSchedule = require('../models/ExamSchedule')
+const { ensureExamScheduleLock, acquireExamScheduleLock } = require('../utils/examScheduleLock')
 const TimetableDocument = require('../models/TimetableDocument')
 const cloudinary = require('../config/cloudinary')
 const { protect, hasRole } = require('../middleware/auth')
@@ -271,10 +272,27 @@ router.post('/exams', async (req, res) => {
     if ([courseCode, courseTitle, venue].some(value => typeof value !== 'string' || !value.trim())) {
       return res.status(400).json({ success: false, error: 'Course code, course title and venue must be valid text' })
     }
-    const date = new Date(examDate)
-    if (Number.isNaN(date.getTime())) return res.status(400).json({ success: false, error: 'Invalid exam date' })
+    const parsedDate = new Date(examDate)
+    if (Number.isNaN(parsedDate.getTime())) return res.status(400).json({ success: false, error: 'Invalid exam date' })
+    const date = new Date(Date.UTC(parsedDate.getUTCFullYear(), parsedDate.getUTCMonth(), parsedDate.getUTCDate()))
+    const examScope = { deptCode: department.deptCode, level, examDay: date }
+    await ensureExamScheduleLock(examScope)
 
     const exam = await runAuditedMutation(async session => {
+      await acquireExamScheduleLock(session, examScope)
+      const nextDay = new Date(date.getTime() + 24 * 60 * 60 * 1000)
+      const conflict = await ExamSchedule.exists({
+        deptCode: department.deptCode,
+        level,
+        examDate: { $gte: date, $lt: nextDay },
+        startTime: { $lt: endTime },
+        endTime: { $gt: startTime }
+      }).session(session)
+      if (conflict) {
+        const error = new Error('This examination overlaps another examination for the selected level and date.')
+        error.status = 409
+        throw error
+      }
       const [created] = await ExamSchedule.create([{
         deptCode: department.deptCode,
         facultyCode: department.facultyCode,
@@ -295,6 +313,7 @@ router.post('/exams', async (req, res) => {
     res.status(201).json({ success: true, data: exam })
   } catch (error) {
     console.error(error)
+    if (error.status) return res.status(error.status).json({ success: false, error: error.message })
     res.status(500).json({ success: false, error: 'Failed to schedule exam' })
   }
 })
