@@ -9,6 +9,7 @@ const GroupMembership = require('../models/GroupMembership')
 const AuditLog = require('../models/AuditLog')
 const { recordAudit } = require('../utils/audit')
 const { executeRoleChangeJob } = require('../utils/roleChangeJobs')
+const { updateStudentAccountStatus } = require('../utils/studentAccountStatus')
 
 const uri = process.env.MONGODB_TEST_URI
 
@@ -173,6 +174,85 @@ test('RoleChangeJob MongoDB integration', { skip: !uri }, async t => {
       assert.equal(departmentMembership.role, 'member')
       assert.equal(auditCount, 0)
       assert.equal(storedJob.status, 'failed')
+    })
+
+    await t.test('student status update commits account state and both audit events atomically', async () => {
+      const serial = String(Math.floor(Math.random() * 10000)).padStart(4, '0')
+      const user = await User.create({
+        email: `status-transaction-${randomUUID()}@example.test`,
+        passwordHash: 'test-only-password-hash',
+        displayName: 'Status Transaction Student',
+        matricNumber: `FUAS/CPC/CSE/26/${serial}`,
+        role: 'student',
+        roles: ['student'],
+        department: 'Cyber Security',
+        faculty: 'Faculty of Computing',
+        facultyCode: 'CPC',
+        deptCode: 'CSE',
+        enrollmentYear: 2026,
+        tokenVersion: 3,
+        isVerified: true
+      })
+
+      const result = await updateStudentAccountStatus({
+        userId: user._id,
+        accountStatus: 'suspended',
+        actorId: user._id
+      })
+
+      const persisted = await User.findById(user._id)
+      const auditCount = await AuditLog.countDocuments({
+        targetId: user._id,
+        action: { $in: ['user.status.change.requested', 'user.status.updated'] }
+      })
+      assert.equal(result.accountStatus, 'suspended')
+      assert.equal(persisted.accountStatus, 'suspended')
+      assert.equal(persisted.tokenVersion, 4)
+      assert.equal(auditCount, 2)
+    })
+
+    await t.test('student status update rolls back account and audit writes if completion audit fails', async () => {
+      const serial = String(Math.floor(Math.random() * 10000)).padStart(4, '0')
+      const user = await User.create({
+        email: `status-rollback-${randomUUID()}@example.test`,
+        passwordHash: 'test-only-password-hash',
+        displayName: 'Status Rollback Student',
+        matricNumber: `FUAS/CPC/CSE/26/${serial}`,
+        role: 'student',
+        roles: ['student'],
+        department: 'Cyber Security',
+        faculty: 'Faculty of Computing',
+        facultyCode: 'CPC',
+        deptCode: 'CSE',
+        enrollmentYear: 2026,
+        tokenVersion: 5,
+        isVerified: true
+      })
+      let auditCalls = 0
+
+      await assert.rejects(
+        updateStudentAccountStatus({
+          userId: user._id,
+          accountStatus: 'expelled',
+          actorId: user._id
+        }, {
+          recordAudit: async (event, options) => {
+            auditCalls += 1
+            await recordAudit(event, options)
+            if (auditCalls === 2) throw new Error('forced completion audit failure')
+          }
+        }),
+        /forced completion audit failure/
+      )
+
+      const persisted = await User.findById(user._id)
+      const auditCount = await AuditLog.countDocuments({
+        targetId: user._id,
+        action: { $in: ['user.status.change.requested', 'user.status.updated'] }
+      })
+      assert.equal(persisted.accountStatus, 'active')
+      assert.equal(persisted.tokenVersion, 5)
+      assert.equal(auditCount, 0)
     })
 
     await t.test('expired processing lease can be reclaimed exactly once', async () => {
