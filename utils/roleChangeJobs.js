@@ -1,4 +1,5 @@
 const mongoose = require('mongoose')
+const { randomUUID } = require('node:crypto')
 const RoleChangeJob = require('../models/RoleChangeJob')
 const User = require('../models/User')
 const { syncStaffGroups } = require('./groupSync')
@@ -18,6 +19,21 @@ function sameRoleState(user, job) {
     (user.faculty || null) === (job.faculty || null)
 }
 
+function leaseLostError() {
+  const error = new Error('Role-change job lease was lost to another worker')
+  error.code = 'ROLE_CHANGE_JOB_LEASE_LOST'
+  return error
+}
+
+async function assertLease(Job, jobId, leaseToken) {
+  const owned = await Job.exists({
+    _id: jobId,
+    status: 'processing',
+    leaseToken
+  })
+  if (!owned) throw leaseLostError()
+}
+
 async function executeRoleChangeJob(jobId, dependencies = {}) {
   if (!mongoose.isValidObjectId(jobId)) {
     const error = new Error('Invalid role-change job ID')
@@ -31,6 +47,7 @@ async function executeRoleChangeJob(jobId, dependencies = {}) {
   const audit = dependencies.recordAudit || recordAudit
   const now = dependencies.now ? dependencies.now() : new Date()
   const staleBefore = new Date(now.getTime() - STALE_PROCESSING_MS)
+  const leaseToken = (dependencies.createLeaseToken || randomUUID)()
 
   const job = await Job.findOneAndUpdate(
     {
@@ -41,7 +58,7 @@ async function executeRoleChangeJob(jobId, dependencies = {}) {
       ]
     },
     {
-      $set: { status: 'processing', lockedAt: now, lastError: null },
+      $set: { status: 'processing', lockedAt: now, lastError: null, leaseToken },
       $inc: { attempts: 1 }
     },
     { new: true }
@@ -54,6 +71,8 @@ async function executeRoleChangeJob(jobId, dependencies = {}) {
   }
 
   try {
+    await assertLease(Job, job._id, leaseToken)
+
     const user = await UserModel.findById(job.userId)
     if (!user) {
       const error = new Error('Target user no longer exists')
@@ -75,8 +94,12 @@ async function executeRoleChangeJob(jobId, dependencies = {}) {
     if (!alreadyApplied) user.tokenVersion += 1
 
     await syncGroups(user)
+    // Re-check immediately before the account write: a stale worker must not
+    // continue after another worker has reclaimed its expired lease.
+    await assertLease(Job, job._id, leaseToken)
     await user.save()
 
+    await assertLease(Job, job._id, leaseToken)
     await audit({
       actor: job.requestedBy,
       action: 'user.role.updated',
@@ -90,20 +113,44 @@ async function executeRoleChangeJob(jobId, dependencies = {}) {
       }
     })
 
+    const completedAt = new Date()
+    const completion = await Job.updateOne(
+      { _id: job._id, status: 'processing', leaseToken },
+      {
+        $set: {
+          status: 'completed',
+          completedAt,
+          lockedAt: null,
+          lastError: null
+        },
+        $unset: { activeUserId: 1, leaseToken: 1 }
+      }
+    )
+    if (!completion.matchedCount) throw leaseLostError()
+
     job.status = 'completed'
     job.activeUserId = undefined
-    job.completedAt = new Date()
+    job.leaseToken = undefined
+    job.completedAt = completedAt
     job.lockedAt = null
     job.lastError = null
-    await job.save()
     return { job, user }
   } catch (error) {
-    job.status = 'failed'
-    job.lockedAt = null
-    job.lastError = String(error.message || 'Role-change processing failed').slice(0, 1000)
-    await job.save()
+    // Conditional failure update prevents an expired worker from overwriting
+    // the state owned by a newer worker.
+    await Job.updateOne(
+      { _id: job._id, status: 'processing', leaseToken },
+      {
+        $set: {
+          status: 'failed',
+          lockedAt: null,
+          lastError: String(error.message || 'Role-change processing failed').slice(0, 1000)
+        },
+        $unset: { leaseToken: 1 }
+      }
+    )
     throw error
   }
 }
 
-module.exports = { executeRoleChangeJob, sameRoleState, STALE_PROCESSING_MS }
+module.exports = { executeRoleChangeJob, sameRoleState, STALE_PROCESSING_MS, assertLease }
