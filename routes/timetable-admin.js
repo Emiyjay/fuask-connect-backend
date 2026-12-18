@@ -40,6 +40,15 @@ function canManageDepartment(req, deptCode) {
   return hasRole(req.user, 'super_admin') || (hasRole(req.user, 'hod') && hasDepartmentScope(req.user) && hasFacultyScope(req.user) && req.user.deptCode === deptCode && getDepartmentByCode(deptCode)?.facultyCode === req.user.facultyCode)
 }
 
+async function discardUploadedAsset(file) {
+  if (!file?.publicId) return
+  try {
+    await cloudinary.uploader.destroy(file.publicId, { resource_type: file.resourceType || 'raw' })
+  } catch (error) {
+    console.error('Uncommitted timetable document cleanup failed', error)
+  }
+}
+
 function validTime(value) {
   return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
 }
@@ -285,11 +294,20 @@ router.delete('/exams/:id', async (req, res) => {
 router.post('/document', uploadField('file', 'fuask-connect/timetables'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ success: false, error: 'A PDF file is required' })
-    if (req.file.mimetype !== 'application/pdf') return res.status(400).json({ success: false, error: 'Only PDF timetable documents are allowed' })
+    if (req.file.mimetype !== 'application/pdf') {
+      await discardUploadedAsset(req.file)
+      return res.status(400).json({ success: false, error: 'Only PDF timetable documents are allowed' })
+    }
     const department = resolveDepartment(req, req.body.deptCode, res)
-    if (!department) return
+    if (!department) {
+      await discardUploadedAsset(req.file)
+      return
+    }
     const { level } = req.body
-    if (!validLevel(level)) return res.status(400).json({ success: false, error: 'A valid academic level is required' })
+    if (!validLevel(level)) {
+      await discardUploadedAsset(req.file)
+      return res.status(400).json({ success: false, error: 'A valid academic level is required' })
+    }
 
     const previous = await TimetableDocument.findOne({ deptCode: department.deptCode, level })
     const doc = await runAuditedMutation(async session => {
@@ -322,13 +340,7 @@ router.post('/document', uploadField('file', 'fuask-connect/timetables'), async 
     res.json({ success: true, data: doc })
   } catch (error) {
     console.error(error)
-    if (req.file?.publicId) {
-      try {
-        await cloudinary.uploader.destroy(req.file.publicId, { resource_type: req.file.resourceType || 'raw' })
-      } catch (cleanupError) {
-        console.error('Uncommitted timetable document cleanup failed', cleanupError)
-      }
-    }
+    await discardUploadedAsset(req.file)
     if (error.status) return res.status(error.status).json({ success: false, error: error.message })
     res.status(500).json({ success: false, error: 'Failed to upload timetable document' })
   }
