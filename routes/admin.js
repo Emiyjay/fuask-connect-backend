@@ -7,7 +7,6 @@ const Business = require('../models/Business')
 const Timetable = require('../models/Timetable')
 const Announcement = require('../models/Announcement')
 const { protect, hasRole } = require('../middleware/auth')
-const { syncStaffGroups } = require('../utils/groupSync')
 const { recordAudit } = require('../utils/audit')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
 const RoleChangeJob = require('../models/RoleChangeJob')
@@ -258,6 +257,7 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
 
     const job = await RoleChangeJob.create({
       userId: targetUser._id,
+      activeUserId: targetUser._id,
       requestedBy: req.user._id,
       role,
       deptCode: targetUser.deptCode || null,
@@ -291,6 +291,12 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
         success: false,
         jobId: roleChangeJobId,
         error: 'Role change requires reconciliation. The durable job has been retained; inspect the recovery queue before retrying.'
+      })
+    }
+    if (error && error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        error: 'This account already has an active role-change job. Inspect and reconcile that job before creating another.'
       })
     }
     res.status(500).json({ success: false, error: 'Failed to create role-change recovery job' })
