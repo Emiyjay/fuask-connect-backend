@@ -71,10 +71,11 @@ async function executeRoleChangeJob(jobId, dependencies = {}) {
     throw error
   }
 
-  const session = await startSession()
+  let session
   let committedResult
 
   try {
+    session = await startSession()
     await session.withTransaction(async () => {
       // This conditional write is the fencing point. A competing worker that
       // reclaims the lease must write the same job document and will conflict
@@ -167,7 +168,13 @@ async function executeRoleChangeJob(jobId, dependencies = {}) {
     )
     throw error
   } finally {
-    await session.endSession()
+    if (session) {
+      try {
+        await session.endSession()
+      } catch (cleanupError) {
+        console.error('Failed to close role-change MongoDB session', cleanupError)
+      }
+    }
   }
 }
 
