@@ -39,6 +39,26 @@ test('device key registration rejects invalid input before database access', asy
     assert.equal(response.status, 400)
     const body = await response.json()
     assert.equal(body.success, false)
+
+    // The dedicated registration limiter runs after authentication but before
+    // payload validation or database access. The eleventh attempt is throttled.
+    for (let attempt = 2; attempt <= 10; attempt += 1) {
+      const limitedWindowResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/messages/device-keys`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ deviceId: 'short', protocol: 'nacl-box-v1', publicKey: 'invalid' })
+      })
+      assert.equal(limitedWindowResponse.status, 400)
+    }
+
+    const throttledResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/messages/device-keys`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ deviceId: 'short', protocol: 'nacl-box-v1', publicKey: 'invalid' })
+    })
+    assert.equal(throttledResponse.status, 429)
+    const throttledBody = await throttledResponse.json()
+    assert.equal(throttledBody.success, false)
   } finally {
     await new Promise(resolve => server.close(resolve))
   }
