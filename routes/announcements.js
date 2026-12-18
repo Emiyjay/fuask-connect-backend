@@ -2,7 +2,7 @@ const express = require('express')
 const router = express.Router()
 
 const Announcement = require('../models/Announcement')
-const { recordAudit } = require('../utils/audit')
+const { runAuditedMutation } = require('../utils/runAuditedMutation')
 const { protect, hasRole } = require('../middleware/auth')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
 const { hasDepartmentScope, hasFacultyScope } = require('../utils/adminScope')
@@ -149,20 +149,28 @@ router.post('/', protect, canPublish, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Invalid expiry date' })
     }
 
-    await recordAudit({ actor: req.user._id, action: 'announcement.create.requested', targetType: 'Announcement', metadata: { audience, deptCode: canonicalDepartment ? canonicalDepartment.deptCode : null, facultyCode: canonicalFacultyCode } })
-
-    const announcement = await Announcement.create({
-      title,
-      body,
-      audience,
-      facultyCode: canonicalFacultyCode,
-      deptCode: canonicalDepartment ? canonicalDepartment.deptCode : null,
-      level: audience === 'level' ? String(level || '') : null,
-      expiresAt: parsedExpiry,
-      createdBy: req.user._id
+    const announcement = await runAuditedMutation(async session => {
+      const [created] = await Announcement.create([{
+        title: String(title).trim(),
+        body: String(body).trim(),
+        audience,
+        facultyCode: canonicalFacultyCode,
+        deptCode: canonicalDepartment ? canonicalDepartment.deptCode : null,
+        level: audience === 'level' ? String(level || '').trim() : null,
+        expiresAt: parsedExpiry,
+        createdBy: req.user._id
+      }], { session })
+      return {
+        result: created,
+        audit: {
+          actor: req.user._id,
+          action: 'announcement.created',
+          targetType: 'Announcement',
+          targetId: created._id,
+          metadata: { audience, deptCode: created.deptCode, facultyCode: created.facultyCode }
+        }
+      }
     })
-
-    await recordAudit({ actor: req.user._id, action: 'announcement.created', targetType: 'Announcement', targetId: announcement._id, metadata: { audience, deptCode: announcement.deptCode, facultyCode: announcement.facultyCode } })
 
     res.status(201).json({ success: true, data: announcement })
   } catch (error) {
@@ -183,11 +191,24 @@ router.delete('/:id', protect, canPublish, async (req, res) => {
       return res.status(403).json({ success: false, error: 'You can only manage announcements within your scope' })
     }
 
-    await recordAudit({ actor: req.user._id, action: 'announcement.delete.requested', targetType: 'Announcement', targetId: announcement._id, metadata: { deptCode: announcement.deptCode } })
-
-    const deleted = await Announcement.findByIdAndDelete(announcement._id)
-
-    await recordAudit({ actor: req.user._id, action: 'announcement.deleted', targetType: 'Announcement', targetId: deleted._id, metadata: { deptCode: deleted.deptCode } })
+    await runAuditedMutation(async session => {
+      const deleted = await Announcement.findOneAndDelete({ _id: announcement._id }, { session })
+      if (!deleted) {
+        const error = new Error('Announcement not found')
+        error.status = 404
+        throw error
+      }
+      return {
+        result: true,
+        audit: {
+          actor: req.user._id,
+          action: 'announcement.deleted',
+          targetType: 'Announcement',
+          targetId: deleted._id,
+          metadata: { deptCode: deleted.deptCode, audience: deleted.audience }
+        }
+      }
+    })
 
     res.json({ success: true, message: 'Announcement removed' })
   } catch (error) {
