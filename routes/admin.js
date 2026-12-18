@@ -11,6 +11,7 @@ const { syncStaffGroups } = require('../utils/groupSync')
 const { recordAudit } = require('../utils/audit')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
 const { replacePrimaryRole } = require('../utils/roleAssignment')
+const { synchronizeBeforeRoleCommit } = require('../utils/roleLifecycle')
 
 
 function canManageStatus(req, res, next) {
@@ -213,9 +214,7 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
     // If sync fails partway, the persisted account retains its old role;
     // institutional authorization independently checks that current role.
     // This is fail-closed, not a cross-document transaction.
-    await syncStaffGroups(targetUser)
-
-    await targetUser.save()
+    await synchronizeBeforeRoleCommit(targetUser, syncStaffGroups)
 
     await recordAudit({
       actor: req.user._id,
