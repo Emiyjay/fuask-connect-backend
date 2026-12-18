@@ -47,7 +47,7 @@ jobs:
           node-version: '22.x'
           cache: npm
 
-      - name: Install dependencies from lockfile
+      - name: Install dependencies from synchronized lockfile
         run: npm ci --no-audit --no-fund
 
       - name: Run tests
