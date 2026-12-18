@@ -350,15 +350,21 @@ router.delete('/exams/:id', async (req, res) => {
     const exam = await ExamSchedule.findById(req.params.id)
     if (!exam || !canManageDepartment(req, exam.deptCode)) return res.status(404).json({ success: false, error: 'Exam not found in an authorized department' })
     await runAuditedMutation(async session => {
-      await ExamSchedule.deleteOne({ _id: exam._id }, { session })
+      const deleted = await ExamSchedule.findOneAndDelete({ _id: exam._id, deptCode: exam.deptCode }, { session })
+      if (!deleted) {
+        const error = new Error('Exam no longer exists')
+        error.status = 404
+        throw error
+      }
       return {
         result: true,
-        audit: { actor: req.user._id, action: 'timetable.exam.deleted', targetType: 'ExamSchedule', targetId: exam._id, metadata: { deptCode: exam.deptCode, level: exam.level, courseCode: exam.courseCode } }
+        audit: { actor: req.user._id, action: 'timetable.exam.deleted', targetType: 'ExamSchedule', targetId: deleted._id, metadata: { deptCode: deleted.deptCode, level: deleted.level, courseCode: deleted.courseCode } }
       }
     })
     res.json({ success: true, message: 'Exam removed' })
   } catch (error) {
     console.error(error)
+    if (error.status) return res.status(error.status).json({ success: false, error: error.message })
     res.status(500).json({ success: false, error: 'Failed to remove exam' })
   }
 })
