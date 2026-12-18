@@ -34,7 +34,7 @@ const messageSchema = new mongoose.Schema({
 }, { timestamps: true })
 
 messageSchema.index({ senderId: 1, receiverId: 1, createdAt: -1 })
-messageSchema.pre('validate', function validateEncryptionVersion(next) {
+messageSchema.pre('validate', function validateEncryptionVersion() {
   const hasV2Field = this.encryptionVersion !== undefined ||
     this.protocol !== undefined ||
     this.senderDeviceId !== undefined ||
@@ -43,21 +43,19 @@ messageSchema.pre('validate', function validateEncryptionVersion(next) {
     this.envelopes !== undefined
 
   if (this.encryptionVersion === undefined && hasV2Field) {
-    return next(new Error('Version 2 message fields require encryptionVersion: 2'))
+    throw new Error('Version 2 message fields require encryptionVersion: 2')
   }
 
   if (this.encryptionVersion === 2) {
     if (!this.protocol || !this.senderDeviceId || !this.senderDeviceKeySetVersion || !this.recipientDeviceKeySetVersion ||
         !Array.isArray(this.envelopes) || this.envelopes.length < 2) {
-      return next(new Error('Incomplete version 2 message envelope'))
+      throw new Error('Incomplete version 2 message envelope')
     }
     const ids = this.envelopes.map(envelope => envelope.deviceId)
     if (new Set(ids).size !== ids.length) {
-      return next(new Error('Duplicate device envelopes are not allowed'))
+      throw new Error('Duplicate device envelopes are not allowed')
     }
   }
-
-  next()
 })
 
 messageSchema.index({ receiverId: 1, senderId: 1, createdAt: -1 })
