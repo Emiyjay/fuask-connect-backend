@@ -27,7 +27,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      MONGODB_TEST_URI: mongodb://127.0.0.1:27017/fuask_connect_ci
+      MONGODB_TEST_URI: mongodb://127.0.0.1:27017/fuask_connect_ci?replicaSet=rs0
 
     steps:
       - name: Checkout
