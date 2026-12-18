@@ -4,6 +4,7 @@ const Material = require('../models/Material')
 const { uploadField } = require('../middleware/upload')
 const { protect, hasRole } = require('../middleware/auth')
 const GroupMembership = require('../models/GroupMembership')
+const { discardUploadedAsset } = require('../utils/cloudinaryAssets')
 
 router.post('/upload', protect, ...uploadField('file', 'fuask-connect/materials'), async (req, res) => {
   try {
@@ -12,7 +13,8 @@ router.post('/upload', protect, ...uploadField('file', 'fuask-connect/materials'
     }
     const { title, courseCode, isPrivate, scope, groupId } = req.body
 
-    if (!title) {
+    if (typeof title !== 'string' || !title.trim()) {
+      await discardUploadedAsset(req.file)
       return res.status(400).json({ success: false, error: 'Title is required' })
     }
 
@@ -20,6 +22,7 @@ router.post('/upload', protect, ...uploadField('file', 'fuask-connect/materials'
     const materialScope = scope === 'cohort' ? 'cohort' : 'general'
 
     if (shared && materialScope === 'cohort' && !groupId) {
+      await discardUploadedAsset(req.file)
       return res.status(400).json({ success: false, error: 'groupId is required for cohort-scoped materials' })
     }
 
@@ -29,6 +32,8 @@ router.post('/upload', protect, ...uploadField('file', 'fuask-connect/materials'
       courseCode: courseCode || null,
       fileUrl: req.file.path,
       fileType: req.file.mimetype,
+      publicId: req.file.publicId || null,
+      resourceType: req.file.resourceType || null,
       department: req.user.department,
       isPrivate: shared ? false : true,
       scope: materialScope,
@@ -37,6 +42,7 @@ router.post('/upload', protect, ...uploadField('file', 'fuask-connect/materials'
 
     res.status(201).json({ success: true, message: 'Material uploaded', data: material })
   } catch (error) {
+    await discardUploadedAsset(req.file)
     console.error(error)
     res.status(500).json({ success: false, error: 'Upload failed' })
   }
@@ -86,6 +92,7 @@ router.delete('/:id', protect, async (req, res) => {
       return res.status(403).json({ success: false, error: 'You can only delete your own materials' })
     }
     await Material.deleteOne({ _id: material._id })
+    await discardUploadedAsset(material)
     res.status(200).json({ success: true, message: 'Material deleted' })
   } catch (error) {
     console.error(error)
