@@ -101,9 +101,10 @@ router.patch('/businesses/:id/verify', protect, canVerifyBusiness, async (req, r
     return res.status(400).json({ success: false, error: 'rejectionReason must be text no longer than 500 characters' })
   }
 
-  const session = await mongoose.startSession()
+  let session
   let business
   try {
+    session = await mongoose.startSession()
     await session.withTransaction(async () => {
       business = await Business.findById(req.params.id).session(session)
       if (!business) {
@@ -140,7 +141,7 @@ router.patch('/businesses/:id/verify', protect, canVerifyBusiness, async (req, r
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to verify business' })
   } finally {
-    await session.endSession()
+    if (session) await session.endSession().catch(error => console.error('Failed to close marketplace transaction session', error))
   }
 })
 
