@@ -6,6 +6,7 @@ const Timetable = require('../models/Timetable')
 const { runAuditedMutation } = require('../utils/runAuditedMutation')
 const ExamSchedule = require('../models/ExamSchedule')
 const TimetableDocument = require('../models/TimetableDocument')
+const cloudinary = require('../config/cloudinary')
 const { protect, hasRole } = require('../middleware/auth')
 const { uploadField } = require('../middleware/upload')
 const { getDepartmentByCode } = require('../utils/validateMatric')
@@ -290,20 +291,45 @@ router.post('/document', uploadField('file', 'fuask-connect/timetables'), async 
     const { level } = req.body
     if (!validLevel(level)) return res.status(400).json({ success: false, error: 'A valid academic level is required' })
 
-    const doc = await TimetableDocument.findOneAndUpdate(
-      { deptCode: department.deptCode, level },
-      {
-        deptCode: department.deptCode,
-        facultyCode: department.facultyCode,
-        level,
-        fileUrl: req.file.path,
-        uploadedBy: req.user._id
-      },
-      { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
-    )
+    const previous = await TimetableDocument.findOne({ deptCode: department.deptCode, level })
+    const doc = await runAuditedMutation(async session => {
+      const updated = await TimetableDocument.findOneAndUpdate(
+        { deptCode: department.deptCode, level },
+        {
+          deptCode: department.deptCode,
+          facultyCode: department.facultyCode,
+          level,
+          fileUrl: req.file.path,
+          publicId: req.file.publicId || null,
+          resourceType: req.file.resourceType || 'raw',
+          uploadedBy: req.user._id
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true, session }
+      )
+      return {
+        result: updated,
+        audit: { actor: req.user._id, action: 'timetable.document.uploaded', targetType: 'TimetableDocument', targetId: updated._id, metadata: { deptCode: department.deptCode, level, replacedDocument: Boolean(previous) } }
+      }
+    })
+
+    if (previous?.publicId && previous.publicId !== req.file.publicId) {
+      try {
+        await cloudinary.uploader.destroy(previous.publicId, { resource_type: previous.resourceType || 'raw' })
+      } catch (cleanupError) {
+        console.error('Previous timetable document cleanup failed', cleanupError)
+      }
+    }
     res.json({ success: true, data: doc })
   } catch (error) {
     console.error(error)
+    if (req.file?.publicId) {
+      try {
+        await cloudinary.uploader.destroy(req.file.publicId, { resource_type: req.file.resourceType || 'raw' })
+      } catch (cleanupError) {
+        console.error('Uncommitted timetable document cleanup failed', cleanupError)
+      }
+    }
+    if (error.status) return res.status(error.status).json({ success: false, error: error.message })
     res.status(500).json({ success: false, error: 'Failed to upload timetable document' })
   }
 })
