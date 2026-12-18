@@ -229,6 +229,7 @@ router.patch('/classes/:id', async (req, res) => {
     res.json({ success: true, data: updated })
   } catch (error) {
     console.error(error)
+    if (res.headersSent) return
     if (error.status) return res.status(error.status).json({ success: false, error: error.message })
     res.status(500).json({ success: false, error: 'Failed to update class' })
   }
