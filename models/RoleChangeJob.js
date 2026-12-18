@@ -22,6 +22,7 @@ const roleChangeJobSchema = new mongoose.Schema({
   attempts: { type: Number, default: 0, min: 0 },
   lastError: { type: String, default: null, maxlength: 1000 },
   lockedAt: { type: Date, default: null },
+  leaseToken: { type: String, default: undefined, select: false },
   completedAt: { type: Date, default: null }
 }, { timestamps: true })
 
