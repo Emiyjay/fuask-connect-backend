@@ -19,7 +19,7 @@ function validateV2MessageInput(input) {
   }
 
   const allowed = new Set([
-    'encryptionVersion', 'protocol', 'receiverId', 'senderDeviceId',
+    'encryptionVersion', 'protocol', 'receiverId', 'senderDeviceId', 'senderKeyFingerprint',
     'senderDeviceKeySetVersion', 'recipientDeviceKeySetVersion', 'envelopes'
   ])
   if (Object.keys(input).some(key => !allowed.has(key))) {
@@ -34,6 +34,9 @@ function validateV2MessageInput(input) {
   }
   if (typeof input.senderDeviceId !== 'string' || !DEVICE_ID_PATTERN.test(input.senderDeviceId)) {
     return { ok: false, error: 'Invalid sender device ID' }
+  }
+  if (typeof input.senderKeyFingerprint !== 'string' || !FINGERPRINT_PATTERN.test(input.senderKeyFingerprint)) {
+    return { ok: false, error: 'Invalid sender key fingerprint' }
   }
   for (const field of ['senderDeviceKeySetVersion', 'recipientDeviceKeySetVersion']) {
     if (!Number.isSafeInteger(input[field]) || input[field] < 1) {
@@ -86,6 +89,7 @@ function validateV2MessageInput(input) {
       protocol: input.protocol,
       receiverId: input.receiverId.toLowerCase(),
       senderDeviceId: input.senderDeviceId,
+      senderKeyFingerprint: input.senderKeyFingerprint,
       senderDeviceKeySetVersion: input.senderDeviceKeySetVersion,
       recipientDeviceKeySetVersion: input.recipientDeviceKeySetVersion,
       envelopes
