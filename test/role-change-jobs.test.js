@@ -190,3 +190,29 @@ test('lease ownership is checked before processing and immediately before accoun
   const checks = fixture.events.filter(event => event === 'job:lease-check').length
   assert.ok(checks >= 3)
 })
+
+
+test('worker losing its lease after audit cannot complete or fail the newer worker job', async () => {
+  const fixture = makeFixture()
+  fixture.dependencies.recordAudit = async event => {
+    fixture.events.push('audit')
+    assert.equal(event.action, 'user.role.updated')
+    // Simulate worker B reclaiming after worker A's final pre-audit check.
+    fixture.job.leaseToken = 'lease-worker-b'
+    fixture.job.lockedAt = new Date('2026-12-18T00:06:00.000Z')
+    fixture.job.status = 'processing'
+  }
+
+  await assert.rejects(
+    executeRoleChangeJob(fixture.job._id, fixture.dependencies),
+    error => error.code === 'ROLE_CHANGE_JOB_LEASE_LOST'
+  )
+
+  assert.equal(fixture.user.role, 'hod')
+  assert.equal(fixture.user.tokenVersion, 3)
+  assert.equal(fixture.job.status, 'processing')
+  assert.equal(fixture.job.leaseToken, 'lease-worker-b')
+  assert.equal(fixture.job.lockedAt.toISOString(), '2026-12-18T00:06:00.000Z')
+  assert.equal(fixture.events.includes('job:update:completed'), true)
+  assert.equal(fixture.events.includes('job:update:failed'), true)
+})
