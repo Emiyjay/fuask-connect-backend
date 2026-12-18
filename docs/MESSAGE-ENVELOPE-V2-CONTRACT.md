@@ -53,7 +53,13 @@ For every v2 send, the server must:
 5. Verify the submitted key fingerprint and protocol exactly match the stored DeviceKey record.
 6. Reject duplicate device IDs, missing required sender-history envelope, empty ciphertext/nonce, malformed base64, excessive envelope count, and oversized aggregate payload.
 7. Reject unknown protocol/version values and never silently downgrade a v2 request to v1.
-8. Require the envelope device set to match the active device-key snapshot used by the sender. Add a per-user device-key-set revision and a concurrency-safe revision fence so registration/revocation cannot race the snapshot check. This fence must be exercised by replica-set integration tests before release.
+8. Require the envelope device set to match the active device-key snapshot used by the sender. Enforce this with a per-user `DeviceKeySet` state document containing a unique `userId`, monotonically increasing `revision`, and a write-fence counter:
+   - Device registration and revocation must update the DeviceKey record and increment that user's `DeviceKeySet.revision` in the same MongoDB transaction.
+   - A v2 send must start a transaction, conditionally increment the same state document's fence counter while matching the client-supplied revision, then read the active DeviceKey records, validate the complete envelope set, and insert the Message before commit.
+   - The conditional fence write must match exactly one state document and the expected revision. A missing state document, revision mismatch, or write conflict rejects/retries the send; it must never fall back to a non-transactional key read.
+   - Because registration/revocation and send both write the same per-user state document, MongoDB transaction conflict handling serializes their commit order. A send committed before revocation is historically accepted; a send after revocation must use the new revision and omit the revoked device.
+   - Create the state document safely on first registration, and ensure concurrent first-time creation is handled through the unique user index and duplicate-key retry.
+   - Exercise concurrent registration/send and revocation/send races against a MongoDB replica set.
 9. Persist the message and its audit/operational evidence atomically where audit is required. Never log ciphertext payloads, plaintext, private keys, or bearer/session credentials.
 10. Return no private key material. Device-key list endpoints should expose only the public material needed by the authenticated owner.
 
