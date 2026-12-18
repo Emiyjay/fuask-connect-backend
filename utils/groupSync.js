@@ -13,14 +13,34 @@ async function findOrCreateGroup(filter, groupData) {
 async function joinGroup(userId, groupId, role = 'member') {
   const exists = await GroupMembership.findOne({ userId, groupId })
   if (exists) {
-    // Administrative promotion must elevate an existing membership, not leave it at member.
-    if (role === 'admin' && exists.role !== 'admin') {
-      exists.role = 'admin'
+    // System-managed membership roles must match the user's current institutional role.
+    // This intentionally supports both elevation and demotion.
+    if (exists.role !== role) {
+      exists.role = role
       await exists.save()
     }
     return exists
   }
   return GroupMembership.create({ userId, groupId, role })
+}
+
+// Clear stale privileges only in institution-managed groups. Personal clubs,
+// study groups, courses, and assignment groups are deliberately untouched.
+async function resetManagedGroupPrivileges(userId) {
+  const managedGroups = await Group.find({
+    type: { $in: ['school', 'faculty', 'department', 'sug'] }
+  })
+
+  if (!managedGroups.length) return
+
+  await GroupMembership.updateMany(
+    {
+      userId,
+      groupId: { $in: managedGroups.map(group => group._id) },
+      role: { $in: ['admin', 'oversight'] }
+    },
+    { $set: { role: 'member' } }
+  )
 }
 
 async function findOrCreateFacultyGroup(user, schoolGroup) {
@@ -75,6 +95,11 @@ async function syncStudentGroups(user) {
 }
 
 async function syncStaffGroups(user) {
+  // Reconcile previous institutional grants before applying the current role's
+  // narrowly scoped memberships. This prevents stale HOD, Dean, SUG, DPR,
+  // or super-admin group privileges surviving a role change.
+  await resetManagedGroupPrivileges(user._id)
+
   const schoolGroup = await findOrCreateGroup(
     { type: 'school' },
     { type: 'school', name: 'FUASK Campus-Wide' }
@@ -110,4 +135,4 @@ async function syncStaffGroups(user) {
   }
 }
 
-module.exports = { syncStudentGroups, syncStaffGroups, findOrCreateGroup, joinGroup }
+module.exports = { syncStudentGroups, syncStaffGroups, findOrCreateGroup, joinGroup, resetManagedGroupPrivileges }
