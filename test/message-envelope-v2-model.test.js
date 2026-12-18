@@ -19,7 +19,8 @@ function v2Message(overrides = {}) {
     encryptionVersion: 2,
     protocol: 'nacl-box-v1',
     senderDeviceId: 'sender_device_identifier',
-    deviceKeySetVersion: 1,
+    senderDeviceKeySetVersion: 1,
+    recipientDeviceKeySetVersion: 1,
     envelopes: [
       { deviceId: 'recipient_device_identifier', keyFingerprint: 'a'.repeat(64), nonce: 'nonce-a', ciphertext: 'cipher-a' },
       { deviceId: 'sender_device_identifier', keyFingerprint: 'b'.repeat(64), nonce: 'nonce-b', ciphertext: 'cipher-b' }
