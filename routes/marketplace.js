@@ -6,6 +6,17 @@ const Business = require('../models/Business')
 const { uploadField } = require('../middleware/upload')
 const { protect, hasRole } = require('../middleware/auth')
 const { recordAudit } = require('../utils/audit')
+const { runAuditedMutation } = require('../utils/runAuditedMutation')
+const cloudinary = require('../config/cloudinary')
+
+async function discardUploadedAsset(file) {
+  if (!file?.publicId) return
+  try {
+    await cloudinary.uploader.destroy(file.publicId, { resource_type: file.resourceType || 'image' })
+  } catch (error) {
+    console.error('Uncommitted marketplace image cleanup failed', error)
+  }
+}
 
 function canVerifyBusiness(req, res, next) {
   if (!hasRole(req.user, 'dpr') && !hasRole(req.user, 'super_admin')) {
@@ -24,20 +35,43 @@ function canManagePromotion(req, res, next) {
 router.post('/businesses', protect, ...uploadField('image', 'fuask-connect/businesses'), async (req, res) => {
   try {
     const { name, description, category, location, contactPhone, contactWhatsapp } = req.body
-
-    if (!name || !description || !location || !contactPhone) {
-      return res.status(400).json({ success: false, error: 'name, description, location, and contactPhone are required' })
+    const requiredText = [name, description, location, contactPhone]
+    if (requiredText.some(value => typeof value !== 'string' || !value.trim())) {
+      await discardUploadedAsset(req.file)
+      return res.status(400).json({ success: false, error: 'name, description, location, and contactPhone are required text fields' })
+    }
+    if (name.trim().length > 80 || description.trim().length > 500 ||
+        location.trim().length > 160 || contactPhone.trim().length > 30 ||
+        (category !== undefined && (typeof category !== 'string' || category.trim().length > 40)) ||
+        (contactWhatsapp !== undefined && contactWhatsapp !== null &&
+          (typeof contactWhatsapp !== 'string' || contactWhatsapp.trim().length > 30))) {
+      await discardUploadedAsset(req.file)
+      return res.status(400).json({ success: false, error: 'One or more business fields exceed their permitted length or type' })
     }
 
-    const business = await Business.create({
-      submittedBy: req.user._id,
-      name: String(name).trim(),
-      description: String(description).trim(),
-      category: category ? String(category).trim() : 'other',
-      location: String(location).trim(),
-      contactPhone: String(contactPhone).trim(),
-      contactWhatsapp: contactWhatsapp ? String(contactWhatsapp).trim() : null,
-      imageUrl: req.file ? req.file.path : null
+    const business = await runAuditedMutation(async session => {
+      const [created] = await Business.create([{
+        submittedBy: req.user._id,
+        name: name.trim(),
+        description: description.trim(),
+        category: category ? category.trim() : 'other',
+        location: location.trim(),
+        contactPhone: contactPhone.trim(),
+        contactWhatsapp: contactWhatsapp ? contactWhatsapp.trim() : null,
+        imageUrl: req.file ? req.file.path : null,
+        publicId: req.file?.publicId || null,
+        resourceType: req.file?.resourceType || null
+      }], { session })
+      return {
+        result: created,
+        audit: {
+          actor: req.user._id,
+          action: 'business.submitted',
+          targetType: 'Business',
+          targetId: created._id,
+          metadata: { category: created.category, hasImage: Boolean(req.file) }
+        }
+      }
     })
 
     res.status(201).json({
@@ -46,6 +80,7 @@ router.post('/businesses', protect, ...uploadField('image', 'fuask-connect/busin
       data: business
     })
   } catch (error) {
+    await discardUploadedAsset(req.file)
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to submit business' })
   }
