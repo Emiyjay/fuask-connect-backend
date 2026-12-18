@@ -8,7 +8,8 @@ const User = require('../models/User')
 const Report = require('../models/Report')
 const Block = require('../models/Block')
 const DeviceKey = require('../models/DeviceKey')
-const { incrementDeviceKeySetRevision } = require('../utils/deviceKeySetRevision')
+const { incrementDeviceKeySetRevision, acquireDeviceKeySetFence } = require('../utils/deviceKeySetRevision')
+const { validateV2MessageInput } = require('../utils/messageEnvelopeV2')
 const { protect, hasRole } = require('../middleware/auth')
 const { sendPushNotification } = require('../utils/sendPush')
 const { normalizeLegacyPublicKey } = require('../utils/legacyPublicKey')
@@ -334,8 +335,149 @@ router.get('/public-key/:userId', protect, async (req, res) => {
   }
 })
 
+router.post('/v2', protect, messageLimiter, async (req, res) => {
+  const validation = validateV2MessageInput(req.body)
+  if (!validation.ok) {
+    return res.status(400).json({ success: false, error: validation.error })
+  }
+
+  const input = validation.value
+  const senderId = req.user._id
+  if (input.receiverId === senderId.toString()) {
+    return res.status(400).json({ success: false, error: 'You cannot message yourself' })
+  }
+
+  let session
+  let savedMessage
+  let recipient
+  try {
+    session = await mongoose.startSession()
+    await session.withTransaction(async () => {
+      const users = await User.find({
+        _id: { $in: [senderId, input.receiverId] },
+        accountStatus: 'active'
+      }).select('_id displayName fcmToken accountStatus').session(session)
+      if (users.length !== 2) {
+        const error = new Error('Recipient or sender account is unavailable')
+        error.code = 'MESSAGE_ACCOUNT_UNAVAILABLE'
+        throw error
+      }
+      recipient = users.find(user => user._id.toString() === input.receiverId)
+      const blocked = await Block.findOne({
+        blockerId: input.receiverId,
+        blockedUserId: senderId
+      }).session(session)
+      if (blocked) {
+        const error = new Error('You cannot message this user')
+        error.code = 'MESSAGE_BLOCKED'
+        throw error
+      }
+
+      // Acquire both fences in stable ObjectId order to serialize against
+      // registration/revocation transactions without lock-order inversion.
+      const fenceTargets = [
+        { userId: senderId, revision: input.senderDeviceKeySetVersion },
+        { userId: input.receiverId, revision: input.recipientDeviceKeySetVersion }
+      ].sort((a, b) => a.userId.toString().localeCompare(b.userId.toString()))
+
+      for (const target of fenceTargets) {
+        await acquireDeviceKeySetFence(target.userId, target.revision, session)
+      }
+
+      const activeKeys = await DeviceKey.find({
+        userId: { $in: [senderId, input.receiverId] },
+        status: 'active',
+        protocol: input.protocol
+      }).select('userId deviceId protocol fingerprint').session(session).lean()
+
+      const senderKeys = activeKeys.filter(key => key.userId.toString() === senderId.toString())
+      const recipientKeys = activeKeys.filter(key => key.userId.toString() === input.receiverId)
+      if (!senderKeys.some(key => key.deviceId === input.senderDeviceId)) {
+        const error = new Error('Sender device is not registered and active')
+        error.code = 'MESSAGE_SENDER_DEVICE_INVALID'
+        throw error
+      }
+      if (!senderKeys.length || !recipientKeys.length) {
+        const error = new Error('Both accounts must have active secure-messaging devices')
+        error.code = 'MESSAGE_DEVICE_KEYS_REQUIRED'
+        throw error
+      }
+
+      const expected = new Map()
+      for (const key of [...senderKeys, ...recipientKeys]) {
+        if (expected.has(key.deviceId)) {
+          const error = new Error('Device identifiers must be globally unique across this conversation')
+          error.code = 'MESSAGE_DEVICE_ID_COLLISION'
+          throw error
+        }
+        expected.set(key.deviceId, key.fingerprint)
+      }
+
+      if (input.envelopes.length !== expected.size) {
+        const error = new Error('Envelope set does not match the current active device set')
+        error.code = 'MESSAGE_DEVICE_SET_MISMATCH'
+        throw error
+      }
+      for (const envelope of input.envelopes) {
+        if (expected.get(envelope.deviceId) !== envelope.keyFingerprint) {
+          const error = new Error('Envelope device or fingerprint does not match an active registered key')
+          error.code = 'MESSAGE_ENVELOPE_KEY_MISMATCH'
+          throw error
+        }
+      }
+
+      const [created] = await Message.create([{
+        senderId,
+        receiverId: input.receiverId,
+        encryptionVersion: 2,
+        protocol: input.protocol,
+        senderDeviceId: input.senderDeviceId,
+        senderDeviceKeySetVersion: input.senderDeviceKeySetVersion,
+        recipientDeviceKeySetVersion: input.recipientDeviceKeySetVersion,
+        envelopes: input.envelopes
+      }], { session })
+      savedMessage = created
+    })
+
+    if (recipient?.fcmToken) {
+      sendPushNotification(
+        recipient.fcmToken,
+        'New message',
+        `${req.user.displayName} sent you a message`
+      )
+    }
+    return res.status(201).json({ success: true, data: savedMessage })
+  } catch (error) {
+    const statusByCode = {
+      DEVICE_KEY_SET_STALE: 409,
+      MESSAGE_ACCOUNT_UNAVAILABLE: 404,
+      MESSAGE_BLOCKED: 403,
+      MESSAGE_SENDER_DEVICE_INVALID: 403,
+      MESSAGE_DEVICE_KEYS_REQUIRED: 409,
+      MESSAGE_DEVICE_ID_COLLISION: 409,
+      MESSAGE_DEVICE_SET_MISMATCH: 409,
+      MESSAGE_ENVELOPE_KEY_MISMATCH: 409
+    }
+    const status = statusByCode[error.code]
+    if (status) return res.status(status).json({ success: false, error: error.message })
+    console.error(error)
+    return res.status(500).json({ success: false, error: 'Failed to send version 2 message' })
+  } finally {
+    if (session) await session.endSession()
+  }
+})
+
 router.post('/', protect, messageLimiter, async (req, res) => {
   try {
+    if (req.body?.encryptionVersion !== undefined ||
+        req.body?.protocol !== undefined ||
+        req.body?.envelopes !== undefined ||
+        req.body?.senderDeviceId !== undefined) {
+      return res.status(400).json({
+        success: false,
+        error: 'Versioned messages must use the version 2 endpoint'
+      })
+    }
     const {
       receiverId,
       ciphertext,
