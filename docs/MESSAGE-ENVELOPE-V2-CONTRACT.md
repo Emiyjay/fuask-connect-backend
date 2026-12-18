@@ -19,6 +19,7 @@ The following is the version 2 send API shape:
   "encryptionVersion": 2,
   "protocol": "nacl-box-v1",
   "senderDeviceId": "stable-installation-id",
+  "senderKeyFingerprint": "64-character-lowercase-hex",
   "recipientId": "MongoDB-user-id",
   "senderDeviceKeySetVersion": 12,\n  "recipientDeviceKeySetVersion": 7,
   "envelopes": [
@@ -48,7 +49,7 @@ For every v2 send, the server must:
 
 1. Authenticate the sender and derive sender identity from the session; never trust a sender user ID supplied in the body.
 2. Require an active recipient account and enforce existing block rules.
-3. Resolve `senderDeviceId` to an active DeviceKey owned by the authenticated sender.
+3. Resolve `senderDeviceId` to an active DeviceKey owned by the authenticated sender and verify the message-level `senderKeyFingerprint` matches that record.
 4. Resolve every envelope device ID to an active DeviceKey owned by either the sender or intended recipient, according to the envelope role.
 5. Verify the submitted key fingerprint and protocol exactly match the stored DeviceKey record.
 6. Reject duplicate device IDs, missing required sender-history envelope, empty ciphertext/nonce, malformed base64, excessive envelope count, and oversized aggregate payload.
@@ -72,6 +73,7 @@ Keep the existing legacy fields unchanged and add optional fields:
 - `encryptionVersion`: integer, default absent for legacy records; v2 records explicitly set to 2.
 - `protocol`: allowlisted protocol identifier for the versioned envelope.
 - `senderDeviceId`: validated sender installation ID.
+- `senderKeyFingerprint`: fingerprint of the sender device public key, independently validated against the registered sender DeviceKey. This is distinct from each envelope's `keyFingerprint`, which identifies that envelope's recipient device key.
 - `senderDeviceKeySetVersion` and `recipientDeviceKeySetVersion`: positive per-account snapshot revisions.
 - `envelopes`: bounded array of subdocuments containing device ID, key fingerprint, nonce, and ciphertext.
 
@@ -145,4 +147,4 @@ This contract does not authorize production changes. Before rollout:
 ## 10. Explicit non-goals
 
 This format does not provide forward secrecy, post-quantum security, protection from compromised endpoints, remote deletion of already-delivered copies, or a guarantee that the server can validate ciphertext correctness. Those properties require separate protocols and threat-model review.
-\n## 8. Initial backend implementation status\n\nThe draft backend branch currently implements `POST /api/messages/v2` with strict request-field allowlisting, canonical base64 checks, 2–20 envelope limits, sender-history envelope requirement, active-account and block checks, authenticated sender-device ownership, active sender/recipient key-set equality, fingerprint/protocol matching, and transactional per-user revision fences. The legacy `POST /api/messages` route rejects v2 fields instead of silently accepting a downgrade.\n\nThe endpoint persists v2 records without populating legacy ciphertext fields. The conversation read endpoint returns stored message documents, including v2 envelope fields, but client decryption/rendering is not implemented here. CI and replica-set race tests must pass before treating this as release-ready. Existing DeviceKey records without DeviceKeySet state require a controlled migration or re-enrollment plan; do not create production state manually without a reviewed migration.\n
+\n## 8. Initial backend implementation status\n\nThe draft backend branch currently implements `POST /api/messages/v2` with strict request-field allowlisting, canonical base64 checks, 2–20 envelope limits, sender-history envelope requirement, active-account and block checks, authenticated sender-device ownership, active sender/recipient key-set equality, sender-key and recipient-envelope fingerprint/protocol matching, and transactional per-user revision fences. The legacy `POST /api/messages` route rejects v2 fields instead of silently accepting a downgrade.\n\nThe endpoint persists v2 records without populating legacy ciphertext fields. The conversation read endpoint returns stored message documents, including v2 envelope fields, but client decryption/rendering is not implemented here. CI and replica-set race tests must pass before treating this as release-ready. Existing DeviceKey records without DeviceKeySet state require a controlled migration or re-enrollment plan; do not create production state manually without a reviewed migration.\n
