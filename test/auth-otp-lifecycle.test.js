@@ -8,6 +8,8 @@ const User = require('../models/User')
 const groupSyncPath = require.resolve('../utils/groupSync')
 const originalFindOne = User.findOne
 const originalFindOneAndUpdate = User.findOneAndUpdate
+const sendEmailPath = require.resolve('../utils/sendEmail')
+let shouldFailOtpEmail = false
 
 const previousJwtSecret = process.env.JWT_SECRET
 const previousJwtExpiresIn = process.env.JWT_EXPIRES_IN
@@ -20,6 +22,18 @@ require.cache[groupSyncPath] = {
   exports: {
     syncStudentGroups: async () => {},
     syncStaffGroups: async () => {}
+  }
+}
+
+require.cache[sendEmailPath] = {
+  id: sendEmailPath,
+  filename: sendEmailPath,
+  loaded: true,
+  exports: {
+    sendOTPEmail: async () => {
+      if (shouldFailOtpEmail) throw new Error('Simulated email provider failure')
+      return { id: 'test-email-id' }
+    }
   }
 }
 
@@ -122,6 +136,7 @@ test.after(() => {
   if (previousJwtExpiresIn === undefined) delete process.env.JWT_EXPIRES_IN
   else process.env.JWT_EXPIRES_IN = previousJwtExpiresIn
   delete require.cache[groupSyncPath]
+  delete require.cache[sendEmailPath]
 })
 
 test('verification does not disclose whether an email exists or is already verified', async () => {
@@ -146,6 +161,20 @@ test('resend OTP returns the same response for unknown and already-verified acco
 
   assert.equal(unknown.status, 200)
   assert.deepEqual(alreadyVerified, unknown)
+})
+
+
+test('resend OTP keeps the privacy-safe response when email delivery fails', async () => {
+  const unknownResponse = await request('/resend-otp', { email: 'unknown@example.com' })
+
+  const pendingUser = makeUser()
+  User.findOne = async () => pendingUser
+  shouldFailOtpEmail = true
+  const deliveryFailureResponse = await request('/resend-otp', { email: pendingUser.email })
+  shouldFailOtpEmail = false
+
+  assert.deepEqual(deliveryFailureResponse, unknownResponse)
+  assert.equal(deliveryFailureResponse.status, 200)
 })
 
 test('verification rejects an expired code without verifying the account', async () => {
