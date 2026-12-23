@@ -22,6 +22,7 @@ const { sendOTPEmail } = require('../utils/sendEmail')
 const { syncStudentGroups, syncStaffGroups } = require('../utils/groupSync')
 const { protect } = require('../middleware/auth')
 const { getDepartmentByCode } = require('../utils/validateMatric')
+const validateEmail = require('../utils/validateEmail')
 
 
 function generateOTP() {
@@ -73,6 +74,9 @@ router.post('/register/student', registrationLimiter, async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase()
+    if (!validateEmail(normalizedEmail)) {
+      return res.status(400).json({ success: false, error: 'Enter a valid email address' })
+    }
     const passwordCheck = validatePassword(password)
     if (!passwordCheck.valid) {
       return res.status(400).json({ success: false, error: passwordCheck.error })
@@ -176,6 +180,9 @@ router.post('/register/staff', registrationLimiter, async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase()
+    if (!validateEmail(normalizedEmail)) {
+      return res.status(400).json({ success: false, error: 'Enter a valid email address' })
+    }
     const passwordCheck = validatePassword(password)
     if (!passwordCheck.valid) {
       return res.status(400).json({ success: false, error: passwordCheck.error })
@@ -272,7 +279,7 @@ router.post('/register/staff', registrationLimiter, async (req, res) => {
 router.post('/verify', verificationLimiter, async (req, res) => {
   try {
     const { email, otp } = req.body
-    if (typeof email !== 'string' || typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {
+    if (typeof email !== 'string' || !validateEmail(email) || typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {
       return res.status(400).json({ success: false, error: 'Email and OTP are required' })
     }
 
@@ -375,7 +382,7 @@ router.post('/verify', verificationLimiter, async (req, res) => {
 router.post('/resend-otp', resendOtpLimiter, async (req, res) => {
   try {
     const { email } = req.body
-    if (typeof email !== 'string' || !email.trim()) {
+    if (typeof email !== 'string' || !validateEmail(email)) {
       return res.status(400).json({ success: false, error: 'Email is required' })
     }
 
@@ -493,7 +500,7 @@ router.post('/logout', protect, async (req, res) => {
 router.post('/forgot-password', forgotPasswordLimiter, async (req, res) => {
   try {
     const { email } = req.body
-    if (typeof email !== 'string' || !email.trim()) {
+    if (typeof email !== 'string' || !validateEmail(email)) {
       return res.status(400).json({ success: false, error: 'Email is required' })
     }
 
@@ -512,7 +519,7 @@ router.post('/forgot-password', forgotPasswordLimiter, async (req, res) => {
 router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
   try {
     const { email, otp, newPassword } = req.body
-    if (typeof email !== 'string' || typeof otp !== 'string' || !/^\d{6}$/.test(otp) || typeof newPassword !== 'string' || !newPassword) {
+    if (typeof email !== 'string' || !validateEmail(email) || typeof otp !== 'string' || !/^\d{6}$/.test(otp) || typeof newPassword !== 'string' || !newPassword) {
       return res.status(400).json({ success: false, error: 'email, otp, and newPassword are required' })
     }
 
