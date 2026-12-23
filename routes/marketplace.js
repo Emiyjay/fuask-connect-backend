@@ -20,7 +20,7 @@ function canManagePromotion(req, res, next) {
   next()
 }
 
-router.post('/businesses', protect, ...uploadField('image', 'fuask-connect/businesses'), async (req, res) => {
+router.post('/businesses', protect, ...uploadField('image', 'fuask-connect/businesses', { imagesOnly: true }), async (req, res) => {
   try {
     const { name, description, category, location, contactPhone, contactWhatsapp } = req.body
 

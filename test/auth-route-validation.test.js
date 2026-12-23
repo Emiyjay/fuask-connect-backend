@@ -121,3 +121,37 @@ test('staff registration rejects non-string required fields before database acce
   })
   assert.equal(invalidPassword.status, 400)
 })
+
+test('student and staff registration reject malformed email strings before database access', async () => {
+  const student = await request('POST', '/register/student', {
+    matricNumber: 'FUAS/CPC/CSE/25/0095',
+    email: 'student@invalid',
+    password: 'StrongPassword@2026',
+    displayName: 'Test Student'
+  })
+  assert.equal(student.status, 400)
+  assert.match(student.body.error, /valid email/i)
+
+  const staff = await request('POST', '/register/staff', {
+    phoneNumber: '+2348012345678',
+    email: 'staff..name@example.com',
+    password: 'StrongPassword@2026',
+    displayName: 'Test Staff',
+    deptCode: 'CSE'
+  })
+  assert.equal(staff.status, 400)
+  assert.match(staff.body.error, /valid email/i)
+})
+
+test('verification, resend, and password reset reject malformed email strings', async () => {
+  const verification = await request('POST', '/verify', { email: 'bad-email', otp: '123456' })
+  const resend = await request('POST', '/resend-otp', { email: 'bad-email' })
+  const reset = await request('POST', '/reset-password', {
+    email: 'bad-email',
+    otp: '123456',
+    newPassword: 'StrongPassword@2026'
+  })
+  assert.equal(verification.status, 400)
+  assert.equal(resend.status, 400)
+  assert.equal(reset.status, 400)
+})

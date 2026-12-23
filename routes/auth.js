@@ -22,6 +22,7 @@ const { sendOTPEmail } = require('../utils/sendEmail')
 const { syncStudentGroups, syncStaffGroups } = require('../utils/groupSync')
 const { protect } = require('../middleware/auth')
 const { getDepartmentByCode } = require('../utils/validateMatric')
+const validateEmail = require('../utils/validateEmail')
 
 
 function generateOTP() {
@@ -73,6 +74,9 @@ router.post('/register/student', registrationLimiter, async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase()
+    if (!validateEmail(normalizedEmail)) {
+      return res.status(400).json({ success: false, error: 'Enter a valid email address' })
+    }
     const passwordCheck = validatePassword(password)
     if (!passwordCheck.valid) {
       return res.status(400).json({ success: false, error: passwordCheck.error })
@@ -176,6 +180,9 @@ router.post('/register/staff', registrationLimiter, async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase()
+    if (!validateEmail(normalizedEmail)) {
+      return res.status(400).json({ success: false, error: 'Enter a valid email address' })
+    }
     const passwordCheck = validatePassword(password)
     if (!passwordCheck.valid) {
       return res.status(400).json({ success: false, error: passwordCheck.error })
@@ -272,7 +279,7 @@ router.post('/register/staff', registrationLimiter, async (req, res) => {
 router.post('/verify', verificationLimiter, async (req, res) => {
   try {
     const { email, otp } = req.body
-    if (typeof email !== 'string' || typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {
+    if (typeof email !== 'string' || !validateEmail(email) || typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {
       return res.status(400).json({ success: false, error: 'Email and OTP are required' })
     }
 
@@ -346,10 +353,16 @@ router.post('/verify', verificationLimiter, async (req, res) => {
 
     const account = verifiedUser
 
-    if (account.role === 'student') {
-      await syncStudentGroups(account)
-    } else {
-      await syncStaffGroups(account)
+    // Group provisioning must not strand an already-verified user outside the app.
+    // Keep verification and session creation successful; log provisioning failures for repair.
+    try {
+      if (account.role === 'student') {
+        await syncStudentGroups(account)
+      } else {
+        await syncStaffGroups(account)
+      }
+    } catch (groupSyncError) {
+      console.error('Verified account group sync failed:', groupSyncError.message || groupSyncError)
     }
 
     const token = generateToken(account)
@@ -375,7 +388,7 @@ router.post('/verify', verificationLimiter, async (req, res) => {
 router.post('/resend-otp', resendOtpLimiter, async (req, res) => {
   try {
     const { email } = req.body
-    if (typeof email !== 'string' || !email.trim()) {
+    if (typeof email !== 'string' || !validateEmail(email)) {
       return res.status(400).json({ success: false, error: 'Email is required' })
     }
 
@@ -388,14 +401,15 @@ router.post('/resend-otp', resendOtpLimiter, async (req, res) => {
     // Keep the response identical for unknown, verified, and pending accounts.
     res.status(200).json({
       success: true,
-      message: 'If an unverified account exists for that email, a new code has been sent.'
+      message: 'If an unverified account exists for that email, a new code may be sent. Check your inbox and spam folder.'
     })
   } catch (error) {
     console.error('Resend OTP failed:', error.message || error)
-    // Avoid exposing account existence or mail-provider state through the response.
-    res.status(200).json({
-      success: true,
-      message: 'If an unverified account exists for that email, a new code has been sent.'
+    // Do not report success when the email provider rejected or failed the send.
+    // Keep the response message generic so provider details and account data stay private.
+    res.status(503).json({
+      success: false,
+      error: 'We could not confirm that a new verification code was sent. Please try again later.'
     })
   }
 })
@@ -493,7 +507,7 @@ router.post('/logout', protect, async (req, res) => {
 router.post('/forgot-password', forgotPasswordLimiter, async (req, res) => {
   try {
     const { email } = req.body
-    if (typeof email !== 'string' || !email.trim()) {
+    if (typeof email !== 'string' || !validateEmail(email)) {
       return res.status(400).json({ success: false, error: 'Email is required' })
     }
 
@@ -512,7 +526,7 @@ router.post('/forgot-password', forgotPasswordLimiter, async (req, res) => {
 router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
   try {
     const { email, otp, newPassword } = req.body
-    if (typeof email !== 'string' || typeof otp !== 'string' || !/^\d{6}$/.test(otp) || typeof newPassword !== 'string' || !newPassword) {
+    if (typeof email !== 'string' || !validateEmail(email) || typeof otp !== 'string' || !/^\d{6}$/.test(otp) || typeof newPassword !== 'string' || !newPassword) {
       return res.status(400).json({ success: false, error: 'email, otp, and newPassword are required' })
     }
 

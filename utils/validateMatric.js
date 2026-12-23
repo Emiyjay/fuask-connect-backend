@@ -3,16 +3,16 @@ const FUASK_DEPARTMENTS = {
   'FUAS/CPC/SE':  { department: 'Software Engineering', faculty: 'Faculty of Computing', facultyCode: 'CPC', duration: 4 },
   'FUAS/CPC/CSC': { department: 'Computer Science', faculty: 'Faculty of Computing', facultyCode: 'CPC', duration: 4 },
   'FUAS/CPC/IT':  { department: 'Information Technology', faculty: 'Faculty of Computing', facultyCode: 'CPC', duration: 4 },
-  'FUAS/MED/MBBS': { department: 'Medicine and Surgery', faculty: 'Faculty of Medicine', facultyCode: 'MED', duration: 6 },
-  'FUAS/MED/ANA': { department: 'Anatomy', faculty: 'Faculty of Medicine', facultyCode: 'MED', duration: 5 },
-  'FUAS/MED/PHY': { department: 'Physiology', faculty: 'Faculty of Medicine', facultyCode: 'MED', duration: 5 },
+  'FUAS/MED/MBBS': { department: 'Medicine and Surgery', faculty: 'College of Medicine', facultyCode: 'MED', duration: 6 },
+  'FUAS/MED/ANA': { department: 'Anatomy', faculty: 'College of Medicine', facultyCode: 'MED', duration: 5 },
+  'FUAS/MED/PHY': { department: 'Physiology', faculty: 'College of Medicine', facultyCode: 'MED', duration: 5 },
   'FUAS/AHS/BMLS': { department: 'Medical Laboratory Science', faculty: 'Faculty of Allied Health Sciences', facultyCode: 'AHS', duration: 5 },
   'FUAS/AHS/NS':  { department: 'Nursing Science', faculty: 'Faculty of Allied Health Sciences', facultyCode: 'AHS', duration: 5 },
   'FUAS/AHS/RAD': { department: 'Radiography', faculty: 'Faculty of Allied Health Sciences', facultyCode: 'AHS', duration: 5 },
   'FUAS/AHS/HIM': { department: 'Health Information Management', faculty: 'Faculty of Allied Health Sciences', facultyCode: 'AHS', duration: 4 },
-  'FUAS/PHAR/PHAR': { department: 'Doctor of Pharmacy', faculty: 'Faculty of Pharmacy', facultyCode: 'PHAR', duration: 6 },
-  'FUAS/ERM/QS':  { department: 'Quantity Surveying', faculty: 'Faculty of ERM', facultyCode: 'ERM', duration: 5 },
-  'FUAS/ERM/ERM': { department: 'Environmental Resource Management', faculty: 'Faculty of ERM', facultyCode: 'ERM', duration: 4 },
+  'FUAS/PHAR/PHAR': { department: 'Doctor of Pharmacy', faculty: 'Faculty of Pharmaceutical Science', facultyCode: 'PHAR', duration: 6 },
+  'FUAS/ERM/QS':  { department: 'Quantity Surveying', faculty: 'Faculty of Environmental Science', facultyCode: 'ERM', duration: 5 },
+  'FUAS/ERM/ERM': { department: 'Environmental Resource Management', faculty: 'Faculty of Environmental Science', facultyCode: 'ERM', duration: 4 },
   'FUAS/SCI/BIOT': { department: 'Biotechnology', faculty: 'Faculty of Sciences', facultyCode: 'SCI', duration: 4 },
   'FUAS/SCI/MIC': { department: 'Microbiology', faculty: 'Faculty of Sciences', facultyCode: 'SCI', duration: 4 },
   'FUAS/SCI/ICH': { department: 'Industrial Chemistry', faculty: 'Faculty of Sciences', facultyCode: 'SCI', duration: 4 },
@@ -41,12 +41,12 @@ function validateMatric(matricNumber) {
   }
 
   const yearCode = parts[3]
-  if (!/^\d{2}$/.test(yearCode)) {
+  if (!/^\d{2}$/.test(yearCode) || 2000 + Number(yearCode) > new Date().getFullYear()) {
     return { valid: false, error: 'Invalid enrollment year code' }
   }
 
   const serial = parts[4]
-  if (!/^\d{4}$/.test(serial)) {
+  if (!/^\d{4}$/.test(serial) || Number(serial) === 0) {
     return { valid: false, error: 'Invalid serial number' }
   }
 
