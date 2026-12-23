@@ -63,7 +63,7 @@ function validateMatric(matricNumber) {
 }
 
 function buildMatricNumber({ serialNumber, enrollmentYear, facultyCode, deptCode }) {
-  if (typeof serialNumber !== 'string' || !/^\\d{4}$/.test(serialNumber) || Number(serialNumber) === 0) {
+  if (typeof serialNumber !== 'string' || !/^[0-9]{4}$/.test(serialNumber) || Number(serialNumber) === 0) {
     return { valid: false, error: 'Enter a valid four-digit serial number' }
   }
   const year = Number(enrollmentYear)
