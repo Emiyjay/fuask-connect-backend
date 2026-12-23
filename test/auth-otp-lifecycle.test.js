@@ -179,6 +179,23 @@ test('resend OTP keeps the privacy-safe response when email delivery fails', asy
   assert.doesNotMatch(deliveryFailureResponse.body.message, /has been sent/)
 })
 
+
+test('forgot password keeps the same privacy-safe response when email delivery fails', async () => {
+  User.findOne = async () => null
+  const unknownResponse = await request('/forgot-password', { email: 'unknown@example.com' })
+
+  const existingUser = makeUser()
+  User.findOne = async () => existingUser
+  shouldFailOtpEmail = true
+  const deliveryFailureResponse = await request('/forgot-password', { email: existingUser.email })
+  shouldFailOtpEmail = false
+
+  assert.deepEqual(deliveryFailureResponse, unknownResponse)
+  assert.equal(deliveryFailureResponse.status, 200)
+  assert.match(deliveryFailureResponse.body.message, /may be sent/)
+  assert.doesNotMatch(deliveryFailureResponse.body.message, /has been sent/)
+})
+
 test('verification rejects an expired code without verifying the account', async () => {
   const user = makeUser({
     verificationOTP: await bcrypt.hash('123456', 4),
