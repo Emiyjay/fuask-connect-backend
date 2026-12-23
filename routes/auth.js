@@ -16,6 +16,7 @@ const {
 
 const User = require('../models/User')
 const validateMatric = require('../utils/validateMatric')
+const { buildMatricNumber } = require('../utils/validateMatric')
 const validatePhone = require('../utils/validatePhone')
 const validatePassword = require('../utils/validatePassword')
 const { sendOTPEmail } = require('../utils/sendEmail')
@@ -63,7 +64,7 @@ function generateToken(user) {
 
 router.post('/register/student', registrationLimiter, async (req, res) => {
   try {
-    const { matricNumber, email, password, displayName } = req.body
+    const { serialNumber, enrollmentYear, facultyCode, deptCode, email, password, displayName } = req.body
 
     if (
       typeof email !== 'string' || !email.trim() ||
@@ -82,7 +83,7 @@ router.post('/register/student', registrationLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: passwordCheck.error })
     }
 
-    const matricResult = validateMatric(matricNumber)
+    const matricResult = buildMatricNumber({ serialNumber, enrollmentYear, facultyCode, deptCode })
     if (!matricResult.valid) {
       return res.status(400).json({ success: false, error: matricResult.error })
     }
