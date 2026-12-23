@@ -5,7 +5,7 @@ const LostFoundItem = require('../models/LostFoundItem')
 const { uploadField } = require('../middleware/upload')
 const { protect } = require('../middleware/auth')
 
-router.post('/', protect, ...uploadField('image', 'fuask-connect/lostfound'), async (req, res) => {
+router.post('/', protect, ...uploadField('image', 'fuask-connect/lostfound', { imagesOnly: true }), async (req, res) => {
   try {
     const { type, title, description, category, location } = req.body
 
