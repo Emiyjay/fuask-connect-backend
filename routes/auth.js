@@ -401,7 +401,7 @@ router.post('/resend-otp', resendOtpLimiter, async (req, res) => {
     // Keep the response identical for unknown, verified, and pending accounts.
     res.status(200).json({
       success: true,
-      message: 'If an unverified account exists for that email, a new code has been sent.'
+      message: 'If an unverified account exists for that email, a new code may be sent. Check your inbox and spam folder.'
     })
   } catch (error) {
     console.error('Resend OTP failed:', error.message || error)
