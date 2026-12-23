@@ -10,7 +10,7 @@ const FUASK_DEPARTMENTS = {
   'FUAS/AHS/NS':  { department: 'Nursing Science', faculty: 'Faculty of Allied Health Sciences', facultyCode: 'AHS', duration: 5 },
   'FUAS/AHS/RAD': { department: 'Radiography', faculty: 'Faculty of Allied Health Sciences', facultyCode: 'AHS', duration: 5 },
   'FUAS/AHS/HIM': { department: 'Health Information Management', faculty: 'Faculty of Allied Health Sciences', facultyCode: 'AHS', duration: 4 },
-  'FUAS/PHAR/PHAR': { department: 'Doctor of Pharmacy', faculty: 'Faculty of Pharmaceutical Sciences', facultyCode: 'PHAR', duration: 6 },
+  'FUAS/PHAR/PHAR': { department: 'Doctor of Pharmacy', faculty: 'Faculty of Pharmaceutical Science', facultyCode: 'PHAR', duration: 6 },
   'FUAS/ERM/QS':  { department: 'Quantity Surveying', faculty: 'Faculty of Environmental Science', facultyCode: 'ERM', duration: 5 },
   'FUAS/ERM/ERM': { department: 'Environmental Resource Management', faculty: 'Faculty of Environmental Science', facultyCode: 'ERM', duration: 4 },
   'FUAS/SCI/BIOT': { department: 'Biotechnology', faculty: 'Faculty of Sciences', facultyCode: 'SCI', duration: 4 },
@@ -41,12 +41,12 @@ function validateMatric(matricNumber) {
   }
 
   const yearCode = parts[3]
-  if (!/^\d{2}$/.test(yearCode)) {
+  if (!/^\\d{2}$/.test(yearCode)) {
     return { valid: false, error: 'Invalid enrollment year code' }
   }
 
   const serial = parts[4]
-  if (!/^\d{4}$/.test(serial)) {
+  if (!/^\\d{4}$/.test(serial)) {
     return { valid: false, error: 'Invalid serial number' }
   }
 
