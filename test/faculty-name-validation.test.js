@@ -10,7 +10,7 @@ const canonicalFacultyCases = [
   { facultyCode: 'ARCH', faculty: 'Faculty of Architecture', matric: 'FUAS/ARCH/ARCH/25/0004' },
   { facultyCode: 'MED', faculty: 'College of Medicine', matric: 'FUAS/MED/MBBS/25/0005' },
   { facultyCode: 'AHS', faculty: 'Faculty of Allied Health Sciences', matric: 'FUAS/AHS/NS/25/0006' },
-  { facultyCode: 'PHAR', faculty: 'Faculty of Pharmaceutical Sciences', matric: 'FUAS/PHAR/PHAR/25/0007' }
+  { facultyCode: 'PHAR', faculty: 'Faculty of Pharmaceutical Science', matric: 'FUAS/PHAR/PHAR/25/0007' }
 ]
 
 for (const item of canonicalFacultyCases) {
