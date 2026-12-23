@@ -62,11 +62,25 @@ function validateMatric(matricNumber) {
   }
 }
 
+function buildMatricNumber({ serialNumber, enrollmentYear, facultyCode, deptCode }) {
+  if (typeof serialNumber !== 'string' || !/^\\d{4}$/.test(serialNumber) || Number(serialNumber) === 0) {
+    return { valid: false, error: 'Enter a valid four-digit serial number' }
+  }
+  const year = Number(enrollmentYear)
+  if (!Number.isInteger(year) || year < 2000 || year > new Date().getFullYear()) {
+    return { valid: false, error: 'Select a valid enrollment year' }
+  }
+  if (typeof facultyCode !== 'string' || typeof deptCode !== 'string' || !isValidDepartmentFacultyPair(deptCode, facultyCode)) {
+    return { valid: false, error: 'The selected faculty and department do not match a confirmed matriculation code' }
+  }
+  const number = `FUAS/${facultyCode.trim().toUpperCase()}/${deptCode.trim().toUpperCase()}/${String(year).slice(-2)}/${serialNumber}`
+  const validation = validateMatric(number)
+  return validation.valid ? { valid: true, ...validation } : validation
+}
+
 function getDepartmentByCode(deptCode) {
   if (typeof deptCode !== 'string') return null
   const normalized = deptCode.trim().toUpperCase()
-  const entry = Object.entries(FUASK_DEPARTMENTS).find(([, info]) => normalized === info.deptCode)
-  if (entry) return { deptCode: normalized, ...entry[1] }
   const matchingKey = Object.keys(FUASK_DEPARTMENTS).find(key => key.endsWith(`/${normalized}`))
   if (!matchingKey) return null
   const info = FUASK_DEPARTMENTS[matchingKey]
@@ -92,3 +106,4 @@ module.exports.FUASK_DEPARTMENTS = FUASK_DEPARTMENTS
 module.exports.getDepartmentByCode = getDepartmentByCode
 module.exports.getFacultyByCode = getFacultyByCode
 module.exports.isValidDepartmentFacultyPair = isValidDepartmentFacultyPair
+module.exports.buildMatricNumber = buildMatricNumber
