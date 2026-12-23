@@ -41,12 +41,12 @@ function validateMatric(matricNumber) {
   }
 
   const yearCode = parts[3]
-  if (!/^\\d{2}$/.test(yearCode)) {
+  if (!/^\d{2}$/.test(yearCode)) {
     return { valid: false, error: 'Invalid enrollment year code' }
   }
 
   const serial = parts[4]
-  if (!/^\\d{4}$/.test(serial)) {
+  if (!/^\d{4}$/.test(serial)) {
     return { valid: false, error: 'Invalid serial number' }
   }
 
