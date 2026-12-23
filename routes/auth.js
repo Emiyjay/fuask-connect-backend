@@ -353,10 +353,16 @@ router.post('/verify', verificationLimiter, async (req, res) => {
 
     const account = verifiedUser
 
-    if (account.role === 'student') {
-      await syncStudentGroups(account)
-    } else {
-      await syncStaffGroups(account)
+    // Group provisioning must not strand an already-verified user outside the app.
+    // Keep verification and session creation successful; log provisioning failures for repair.
+    try {
+      if (account.role === 'student') {
+        await syncStudentGroups(account)
+      } else {
+        await syncStaffGroups(account)
+      }
+    } catch (groupSyncError) {
+      console.error('Verified account group sync failed:', groupSyncError.message || groupSyncError)
     }
 
     const token = generateToken(account)
