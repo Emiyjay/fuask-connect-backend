@@ -47,13 +47,13 @@ async function verifyImageDelivery(url) {
   } catch {
     throw new Error('Image provider returned an invalid URL')
   }
-  if (parsed.protocol !== 'https:' || !parsed.hostname.endsWith('cloudinary.com')) {
+  if (parsed.protocol !== 'https:' || !(parsed.hostname === 'cloudinary.com' || parsed.hostname.endsWith('.cloudinary.com'))) {
     throw new Error('Image provider returned an untrusted image URL')
   }
 
   const response = await axios.head(url, {
     timeout: 7000,
-    maxRedirects: 3,
+    maxRedirects: 0,
     validateStatus: () => true
   })
   const contentType = response.headers['content-type'] || ''
@@ -125,7 +125,7 @@ function uploadMultipleToCloudinary(folder) {
                 throw new Error('Upload provider returned incomplete file metadata')
               }
               if (isImage) await verifyImageDelivery(result.secure_url)
-              resolve({ url: result.secure_url, type: isImage ? 'image' : file.mimetype, publicId: result.public_id })
+              resolve({ url: result.secure_url, type: file.mimetype, publicId: result.public_id })
             } catch (verificationError) {
               reject(verificationError)
             }
