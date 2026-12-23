@@ -9,7 +9,8 @@ const canonicalFacultyCases = [
   { facultyCode: 'ERM', faculty: 'Faculty of Environmental Science', matric: 'FUAS/ERM/ERM/25/0003' },
   { facultyCode: 'ARCH', faculty: 'Faculty of Architecture', matric: 'FUAS/ARCH/ARCH/25/0004' },
   { facultyCode: 'MED', faculty: 'College of Medicine', matric: 'FUAS/MED/MBBS/25/0005' },
-  { facultyCode: 'AHS', faculty: 'Faculty of Allied Health Sciences', matric: 'FUAS/AHS/NS/25/0006' }
+  { facultyCode: 'AHS', faculty: 'Faculty of Allied Health Sciences', matric: 'FUAS/AHS/NS/25/0006' },
+  { facultyCode: 'PHAR', faculty: 'Faculty of Pharmaceutical Sciences', matric: 'FUAS/PHAR/PHAR/25/0007' }
 ]
 
 for (const item of canonicalFacultyCases) {
@@ -28,4 +29,20 @@ for (const item of canonicalFacultyCases) {
 
 test('unknown faculty codes are not silently assigned to a faculty', () => {
   assert.equal(getFacultyByCode('UNKNOWN'), null)
+})
+
+test('all registered Medicine departments use College of Medicine', () => {
+  for (const dept of ['MBBS', 'ANA', 'PHY']) {
+    const result = validateMatric(`FUAS/MED/${dept}/25/0010`)
+    assert.equal(result.valid, true)
+    assert.equal(result.faculty, 'College of Medicine')
+  }
+})
+
+test('all registered Environmental Science departments use the canonical faculty name', () => {
+  for (const dept of ['QS', 'ERM']) {
+    const result = validateMatric(`FUAS/ERM/${dept}/25/0011`)
+    assert.equal(result.valid, true)
+    assert.equal(result.faculty, 'Faculty of Environmental Science')
+  }
 })
