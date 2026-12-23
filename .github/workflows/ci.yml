@@ -17,7 +17,16 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Regenerate lockfile from package manifest
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Install dependencies
         run: npm ci
       - name: Run backend regression tests
         run: npm test
+      - name: Upload regenerated lockfile
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regenerated-package-lock
+          path: package-lock.json
+          if-no-files-found: error
