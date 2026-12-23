@@ -399,10 +399,11 @@ router.post('/resend-otp', resendOtpLimiter, async (req, res) => {
     })
   } catch (error) {
     console.error('Resend OTP failed:', error.message || error)
-    // Avoid exposing account existence or mail-provider state through the response.
-    res.status(200).json({
-      success: true,
-      message: 'If an unverified account exists for that email, a new code has been sent.'
+    // Do not report success when the email provider rejected or failed the send.
+    // Keep the response message generic so provider details and account data stay private.
+    res.status(503).json({
+      success: false,
+      error: 'We could not confirm that a new verification code was sent. Please try again later.'
     })
   }
 })
