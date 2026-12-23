@@ -64,7 +64,7 @@ function generateToken(user) {
 
 router.post('/register/student', registrationLimiter, async (req, res) => {
   try {
-    const { serialNumber, enrollmentYear, facultyCode, deptCode, email, password, displayName } = req.body
+    const { matricNumber, serialNumber, enrollmentYear, facultyCode, deptCode, email, password, displayName } = req.body
 
     if (
       typeof email !== 'string' || !email.trim() ||
@@ -83,7 +83,12 @@ router.post('/register/student', registrationLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: passwordCheck.error })
     }
 
-    const matricResult = buildMatricNumber({ serialNumber, enrollmentYear, facultyCode, deptCode })
+    // Keep existing app versions working during the coordinated frontend rollout.
+    // New clients submit components; legacy clients may submit a full matric number.
+    const usesGeneratedNumber = serialNumber !== undefined || enrollmentYear !== undefined || facultyCode !== undefined || deptCode !== undefined
+    const matricResult = usesGeneratedNumber
+      ? buildMatricNumber({ serialNumber, enrollmentYear, facultyCode, deptCode })
+      : validateMatric(matricNumber)
     if (!matricResult.valid) {
       return res.status(400).json({ success: false, error: matricResult.error })
     }
