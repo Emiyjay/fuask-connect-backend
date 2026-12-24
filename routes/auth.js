@@ -16,6 +16,7 @@ const {
 
 const User = require('../models/User')
 const validateMatric = require('../utils/validateMatric')
+const { buildMatricNumber } = require('../utils/validateMatric')
 const validatePhone = require('../utils/validatePhone')
 const validatePassword = require('../utils/validatePassword')
 const { sendOTPEmail } = require('../utils/sendEmail')
@@ -63,7 +64,7 @@ function generateToken(user) {
 
 router.post('/register/student', registrationLimiter, async (req, res) => {
   try {
-    const { matricNumber, email, password, displayName } = req.body
+    const { matricNumber, serialNumber, enrollmentYear, facultyCode, deptCode, email, password, displayName } = req.body
 
     if (
       typeof email !== 'string' || !email.trim() ||
@@ -82,7 +83,12 @@ router.post('/register/student', registrationLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: passwordCheck.error })
     }
 
-    const matricResult = validateMatric(matricNumber)
+    // Keep existing app versions working during the coordinated frontend rollout.
+    // New clients submit components; legacy clients may submit a full matric number.
+    const usesGeneratedNumber = serialNumber !== undefined || enrollmentYear !== undefined || facultyCode !== undefined || deptCode !== undefined
+    const matricResult = usesGeneratedNumber
+      ? buildMatricNumber({ serialNumber, enrollmentYear, facultyCode, deptCode })
+      : validateMatric(matricNumber)
     if (!matricResult.valid) {
       return res.status(400).json({ success: false, error: matricResult.error })
     }
