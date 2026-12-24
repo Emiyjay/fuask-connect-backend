@@ -41,7 +41,7 @@ function validateMatric(matricNumber) {
   }
 
   const yearCode = parts[3]
-  if (!/^\d{2}$/.test(yearCode) || 2000 + Number(yearCode) > new Date().getFullYear()) {
+  if (!/^\d{2}$/.test(yearCode) || 2000 + Number(yearCode) < 2025 || 2000 + Number(yearCode) > new Date().getFullYear()) {
     return { valid: false, error: 'Invalid enrollment year code' }
   }
 
@@ -67,7 +67,7 @@ function buildMatricNumber({ serialNumber, enrollmentYear, facultyCode, deptCode
     return { valid: false, error: 'Enter a valid four-digit serial number' }
   }
   const year = Number(enrollmentYear)
-  if (!Number.isInteger(year) || year < 2000 || year > new Date().getFullYear()) {
+  if (!Number.isInteger(year) || year < 2025 || year > new Date().getFullYear()) {
     return { valid: false, error: 'Select a valid enrollment year' }
   }
   if (typeof facultyCode !== 'string' || typeof deptCode !== 'string' || !isValidDepartmentFacultyPair(deptCode, facultyCode)) {

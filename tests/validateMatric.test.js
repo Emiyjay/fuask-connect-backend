@@ -38,7 +38,7 @@ test('rejects unknown or unconfirmed department codes', () => {
 })
 
 test('rejects future and invalid enrollment years', () => {
-  for (const enrollmentYear of [new Date().getFullYear() + 1, 1999, 'not-a-year']) {
+  for (const enrollmentYear of [new Date().getFullYear() + 1, 2024, 1999, 'not-a-year']) {
     assert.equal(buildMatricNumber({ serialNumber: '0001', enrollmentYear, facultyCode: 'CPC', deptCode: 'CSE' }).valid, false)
   }
 })
@@ -46,4 +46,15 @@ test('rejects future and invalid enrollment years', () => {
 test('continues to validate full matric numbers using the canonical validator', () => {
   const result = validateMatric(`FUAS/CPC/CSE/${String(new Date().getFullYear()).slice(-2)}/0001`)
   assert.equal(result.valid, true)
+})
+
+test('accepts the first supported admission year, 2025', () => {
+  const result = buildMatricNumber({ serialNumber: '0001', enrollmentYear: 2025, facultyCode: 'CPC', deptCode: 'CSE' })
+  assert.equal(result.valid, true)
+  assert.equal(result.enrollmentYear, 2025)
+})
+
+test('rejects matric numbers issued before 2025', () => {
+  const result = validateMatric('FUAS/CPC/CSE/24/0001')
+  assert.equal(result.valid, false)
 })
