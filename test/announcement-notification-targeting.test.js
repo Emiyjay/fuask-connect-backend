@@ -43,9 +43,9 @@ test('level announcement resolves the target cohort enrollment year', () => {
   assert.equal(typeof filter.enrollmentYear, 'number')
 })
 
-test('unknown audience does not broaden the recipient scope', () => {
-  assert.deepEqual(getAnnouncementRecipientFilter({ audience: 'unknown' }), {
-    role: 'student',
-    accountStatus: 'active'
-  })
+test('unknown audience is rejected rather than broadening delivery', () => {
+  assert.throws(
+    () => getAnnouncementRecipientFilter({ audience: 'unknown' }),
+    /Unsupported announcement audience/
+  )
 })
