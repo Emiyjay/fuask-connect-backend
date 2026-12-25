@@ -17,6 +17,7 @@ const notificationSchema = new mongoose.Schema({
   actionPath: { type: String, default: null, trim: true, maxlength: 240 },
   sourceType: { type: String, default: null, trim: true, maxlength: 60 },
   sourceId: { type: mongoose.Schema.Types.ObjectId, default: null },
+  eventKey: { type: String, default: null, trim: true, maxlength: 240 },
   readAt: { type: Date, default: null },
   expiresAt: { type: Date, default: null }
 }, { timestamps: true })
@@ -24,5 +25,9 @@ const notificationSchema = new mongoose.Schema({
 notificationSchema.index({ recipient: 1, createdAt: -1, _id: -1 })
 notificationSchema.index({ recipient: 1, readAt: 1, createdAt: -1 })
 notificationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0, sparse: true })
+notificationSchema.index(
+  { recipient: 1, eventKey: 1 },
+  { unique: true, partialFilterExpression: { eventKey: { $type: 'string' } } }
+)
 
 module.exports = mongoose.model('Notification', notificationSchema)
