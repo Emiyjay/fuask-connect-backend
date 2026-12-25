@@ -2,6 +2,9 @@ const User = require('../models/User')
 const Notification = require('../models/Notification')
 
 function getAnnouncementRecipientFilter(announcement) {
+  if (!['all', 'faculty', 'department', 'level'].includes(announcement.audience)) {
+    throw new Error('Unsupported announcement audience')
+  }
   const filter = { role: 'student', accountStatus: 'active' }
   if (announcement.audience === 'faculty') filter.facultyCode = announcement.facultyCode
   if (announcement.audience === 'department') filter.deptCode = announcement.deptCode
