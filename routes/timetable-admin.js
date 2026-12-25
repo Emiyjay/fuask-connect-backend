@@ -6,6 +6,7 @@ const ExamSchedule = require('../models/ExamSchedule')
 const TimetableDocument = require('../models/TimetableDocument')
 const { protect } = require('../middleware/auth')
 const { uploadField } = require('../middleware/upload')
+const { buildHodTimetableScope, buildHodTimetableRecord } = require('../utils/timetableScope')
 
 function requireHOD(req, res, next) {
   if (req.user.role !== 'hod') {
@@ -40,16 +41,14 @@ router.get('/overview', async (req, res) => {
 
 router.post('/classes', async (req, res) => {
   try {
-    const { facultyCode, level, courseCode, courseTitle, dayOfWeek, startTime, endTime, venue, lecturerName } = req.body
-    if (!facultyCode || !level || !courseCode || !courseTitle || !dayOfWeek || !startTime || !endTime || !venue) {
+    const { level, courseCode, courseTitle, dayOfWeek, startTime, endTime, venue, lecturerName } = req.body
+    if (!level || !courseCode || !courseTitle || !dayOfWeek || !startTime || !endTime || !venue) {
       return res.status(400).json({ success: false, error: 'All class fields except lecturerName are required' })
     }
     if (!validTime(startTime) || !validTime(endTime) || startTime >= endTime) {
       return res.status(400).json({ success: false, error: 'Invalid class time range' })
     }
-    const entry = await Timetable.create({
-      deptCode: req.user.deptCode,
-      facultyCode,
+    const entry = await Timetable.create(buildHodTimetableRecord(req.user, {
       level,
       courseCode,
       courseTitle,
@@ -59,7 +58,7 @@ router.post('/classes', async (req, res) => {
       venue,
       lecturerName: lecturerName || '',
       createdBy: req.user._id
-    })
+    }))
     res.status(201).json({ success: true, data: entry })
   } catch (error) {
     console.error(error)
@@ -71,7 +70,7 @@ router.patch('/classes/:id', async (req, res) => {
   try {
     const entry = await Timetable.findOne({ _id: req.params.id, deptCode: req.user.deptCode })
     if (!entry) return res.status(404).json({ success: false, error: 'Class not found in your department' })
-    const allowed = ['facultyCode', 'level', 'courseCode', 'courseTitle', 'dayOfWeek', 'startTime', 'endTime', 'venue', 'lecturerName']
+    const allowed = ['level', 'courseCode', 'courseTitle', 'dayOfWeek', 'startTime', 'endTime', 'venue', 'lecturerName']
     for (const key of allowed) if (req.body[key] !== undefined) entry[key] = req.body[key]
     if (!validTime(entry.startTime) || !validTime(entry.endTime) || entry.startTime >= entry.endTime) {
       return res.status(400).json({ success: false, error: 'Invalid class time range' })
@@ -97,8 +96,8 @@ router.delete('/classes/:id', async (req, res) => {
 
 router.post('/exams', async (req, res) => {
   try {
-    const { facultyCode, level, courseCode, courseTitle, examDate, startTime, endTime, venue } = req.body
-    if (!facultyCode || !level || !courseCode || !courseTitle || !examDate || !startTime || !endTime || !venue) {
+    const { level, courseCode, courseTitle, examDate, startTime, endTime, venue } = req.body
+    if (!level || !courseCode || !courseTitle || !examDate || !startTime || !endTime || !venue) {
       return res.status(400).json({ success: false, error: 'All exam fields are required' })
     }
     if (!validTime(startTime) || !validTime(endTime) || startTime >= endTime) {
@@ -106,9 +105,7 @@ router.post('/exams', async (req, res) => {
     }
     const date = new Date(examDate)
     if (Number.isNaN(date.getTime())) return res.status(400).json({ success: false, error: 'Invalid exam date' })
-    const exam = await ExamSchedule.create({
-      deptCode: req.user.deptCode,
-      facultyCode,
+    const exam = await ExamSchedule.create(buildHodTimetableRecord(req.user, {
       level,
       courseCode,
       courseTitle,
@@ -117,7 +114,7 @@ router.post('/exams', async (req, res) => {
       endTime,
       venue,
       createdBy: req.user._id
-    })
+    }))
     res.status(201).json({ success: true, data: exam })
   } catch (error) {
     console.error(error)
