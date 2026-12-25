@@ -6,11 +6,12 @@ const ExamSchedule = require('../models/ExamSchedule')
 const TimetableDocument = require('../models/TimetableDocument')
 const { protect } = require('../middleware/auth')
 const { uploadField } = require('../middleware/upload')
-const { createLevelNotifications } = require('../utils/academicNotifications')
+const { enqueueNotification } = require('../utils/notificationOutbox')
 
 async function notifyAcademicEvent(payload) {
   try {
-    await createLevelNotifications(payload)
+    const eventKey = [payload.sourceType, payload.sourceId.toString(), payload.eventVersion].join(':')
+    await enqueueNotification({ eventKey, type: 'academic', payload })
   } catch (error) {
     // Do not fail an authorised academic publishing action because inbox fan-out failed.
     console.error('Academic notification fan-out failed:', error)
