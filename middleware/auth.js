@@ -20,6 +20,16 @@ async function protect(req, res, next) {
       return res.status(401).json({ success: false, error: 'Session expired. Please log in again' })
     }
 
+    // Enforce account lifecycle on every protected request, not only at login.
+    // This immediately blocks sessions issued before an account was suspended,
+    // withdrawn, or expelled.
+    if (user.accountStatus !== 'active') {
+      return res.status(403).json({
+        success: false,
+        error: 'This account is not active. Contact your department for assistance.'
+      })
+    }
+
     req.user = user
     next()
   } catch (error) {
