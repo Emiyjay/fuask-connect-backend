@@ -20,6 +20,7 @@ async function createAnnouncementNotifications(announcement) {
   const recipients = await User.find(recipientFilter).select('_id').lean()
   if (!recipients.length) return 0
 
+  const eventKey = ['Announcement', announcement._id.toString(), announcement.createdAt.toISOString()].join(':')
   const records = recipients.map(({ _id }) => ({
     recipient: _id,
     category: 'announcement',
@@ -29,14 +30,20 @@ async function createAnnouncementNotifications(announcement) {
     actionPath: '/announcements',
     sourceType: 'Announcement',
     sourceId: announcement._id,
+    eventKey,
     expiresAt: announcement.expiresAt || null
   }))
 
   let inserted = 0
   for (let index = 0; index < records.length; index += 500) {
     const batch = records.slice(index, index + 500)
-    const result = await Notification.insertMany(batch, { ordered: false })
-    inserted += result.length
+    try {
+      const result = await Notification.insertMany(batch, { ordered: false })
+      inserted += result.length
+    } catch (error) {
+      inserted += error.insertedDocs?.length || 0
+      if (error.code !== 11000 && !error.writeErrors?.every(item => item.code === 11000)) throw error
+    }
   }
   return inserted
 }
