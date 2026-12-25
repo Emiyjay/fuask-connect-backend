@@ -352,7 +352,7 @@ router.get('/:id', protect, async (req, res) => {
     const membership = await GroupMembership.findOne({ groupId: group._id, userId: req.user._id })
     const isCreator = group.createdBy && group.createdBy.toString() === req.user._id.toString()
 
-    if (!membership && !isCreator && group.type !== 'club' && req.user.role !== 'super_admin') {
+    if (!membership && !isCreator && !(group.type === 'club' && group.isPublic) && req.user.role !== 'super_admin') {
       return res.status(403).json({ success: false, error: 'You do not have access to this group' })
     }
 
@@ -376,7 +376,7 @@ router.get('/:id/members', protect, async (req, res) => {
     const membership = await GroupMembership.findOne({ groupId: group._id, userId: req.user._id })
     const isCreator = group.createdBy && group.createdBy.toString() === req.user._id.toString()
 
-    if (!membership && !isCreator && group.type !== 'club' && req.user.role !== 'super_admin') {
+    if (!membership && !isCreator && !(group.type === 'club' && group.isPublic) && req.user.role !== 'super_admin') {
       return res.status(403).json({ success: false, error: 'You do not have access to this group' })
     }
 
