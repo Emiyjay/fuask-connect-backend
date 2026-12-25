@@ -72,6 +72,7 @@ router.patch('/classes/:id', async (req, res) => {
     if (!entry) return res.status(404).json({ success: false, error: 'Class not found in your department' })
     const allowed = ['level', 'courseCode', 'courseTitle', 'dayOfWeek', 'startTime', 'endTime', 'venue', 'lecturerName']
     for (const key of allowed) if (req.body[key] !== undefined) entry[key] = req.body[key]
+    Object.assign(entry, buildHodTimetableScope(req.user))
     if (!validTime(entry.startTime) || !validTime(entry.endTime) || entry.startTime >= entry.endTime) {
       return res.status(400).json({ success: false, error: 'Invalid class time range' })
     }
