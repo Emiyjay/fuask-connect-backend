@@ -8,6 +8,7 @@ const rateLimit = require('express-rate-limit')
 require('dotenv').config()
 
 const connectDB = require('./config/db')
+const { startNotificationOutboxWorker } = require('./utils/notificationOutboxWorker')
 const sanitizeBody = require('./middleware/sanitize')
 const app = express()
 
@@ -35,6 +36,11 @@ const globalLimiter = rateLimit({
 app.use(globalLimiter)
 
 connectDB()
+  .then(() => startNotificationOutboxWorker())
+  .catch(error => {
+    console.error('Backend startup failed:', error)
+    process.exit(1)
+  })
 
 app.use('/api/auth', require('./routes/auth'))
 app.use('/api/admin', require('./routes/admin'))
