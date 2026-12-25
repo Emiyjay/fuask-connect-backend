@@ -6,6 +6,16 @@ const ExamSchedule = require('../models/ExamSchedule')
 const TimetableDocument = require('../models/TimetableDocument')
 const { protect } = require('../middleware/auth')
 const { uploadField } = require('../middleware/upload')
+const { createLevelNotifications } = require('../utils/academicNotifications')
+
+async function notifyAcademicEvent(payload) {
+  try {
+    await createLevelNotifications(payload)
+  } catch (error) {
+    // Academic publishing must not fail because inbox delivery is temporarily unavailable.
+    console.error('Academic notification fan-out failed:', error)
+  }
+}
 
 function requireHOD(req, res, next) {
   if (req.user.role !== 'hod') {
@@ -40,7 +50,7 @@ router.get('/overview', async (req, res) => {
 
 router.post('/classes', async (req, res) => {
   try {
-    const { facultyCode, level, courseCode, courseTitle, dayOfWeek, startTime, endTime, venue, lecturerName } = req.body
+    const { level, courseCode, courseTitle, dayOfWeek, startTime, endTime, venue, lecturerName } = req.body
     if (!facultyCode || !level || !courseCode || !courseTitle || !dayOfWeek || !startTime || !endTime || !venue) {
       return res.status(400).json({ success: false, error: 'All class fields except lecturerName are required' })
     }
@@ -60,7 +70,7 @@ router.post('/classes', async (req, res) => {
       lecturerName: lecturerName || '',
       createdBy: req.user._id
     })
-    res.status(201).json({ success: true, data: entry })
+    await notifyAcademicEvent({\n      deptCode: entry.deptCode, level: entry.level, category: 'timetable',\n      title: 'Class added to your timetable',\n      body: `${entry.courseCode} · ${entry.dayOfWeek}, ${entry.startTime}–${entry.endTime} · ${entry.venue}`,\n      sourceType: 'Timetable', sourceId: entry._id, eventVersion: entry.createdAt.toISOString()\n    })\n    res.status(201).json({ success: true, data: entry })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to add class' })
@@ -71,7 +81,7 @@ router.patch('/classes/:id', async (req, res) => {
   try {
     const entry = await Timetable.findOne({ _id: req.params.id, deptCode: req.user.deptCode })
     if (!entry) return res.status(404).json({ success: false, error: 'Class not found in your department' })
-    const allowed = ['facultyCode', 'level', 'courseCode', 'courseTitle', 'dayOfWeek', 'startTime', 'endTime', 'venue', 'lecturerName']
+    const before = entry.toObject()\n    const allowed = ['level', 'courseCode', 'courseTitle', 'dayOfWeek', 'startTime', 'endTime', 'venue', 'lecturerName']
     for (const key of allowed) if (req.body[key] !== undefined) entry[key] = req.body[key]
     if (!validTime(entry.startTime) || !validTime(entry.endTime) || entry.startTime >= entry.endTime) {
       return res.status(400).json({ success: false, error: 'Invalid class time range' })
@@ -97,7 +107,7 @@ router.delete('/classes/:id', async (req, res) => {
 
 router.post('/exams', async (req, res) => {
   try {
-    const { facultyCode, level, courseCode, courseTitle, examDate, startTime, endTime, venue } = req.body
+    const { level, courseCode, courseTitle, examDate, startTime, endTime, venue } = req.body
     if (!facultyCode || !level || !courseCode || !courseTitle || !examDate || !startTime || !endTime || !venue) {
       return res.status(400).json({ success: false, error: 'All exam fields are required' })
     }
@@ -118,7 +128,7 @@ router.post('/exams', async (req, res) => {
       venue,
       createdBy: req.user._id
     })
-    res.status(201).json({ success: true, data: exam })
+    await notifyAcademicEvent({\n      deptCode: exam.deptCode, level: exam.level, category: 'exam', priority: 'urgent',\n      title: 'New examination scheduled',\n      body: `${exam.courseCode} · ${exam.examDate.toDateString()} · ${exam.startTime}–${exam.endTime} · ${exam.venue}`,\n      sourceType: 'ExamSchedule', sourceId: exam._id, eventVersion: exam.createdAt.toISOString(),\n      actionPath: '/timetable'\n    })\n    res.status(201).json({ success: true, data: exam })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to schedule exam' })
@@ -153,7 +163,7 @@ router.post('/document', uploadField('file', 'fuask-connect/timetables'), async 
       },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     )
-    res.json({ success: true, data: doc })
+    await notifyAcademicEvent({\n      deptCode: doc.deptCode, level: doc.level, category: 'timetable',\n      title: 'Official timetable document updated',\n      body: `A revised timetable PDF is available for ${doc.level}. Review the latest schedule.`,\n      sourceType: 'TimetableDocument', sourceId: doc._id, eventVersion: doc.updatedAt.toISOString()\n    })\n    res.json({ success: true, data: doc })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to upload timetable document' })
