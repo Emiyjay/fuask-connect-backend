@@ -10,6 +10,7 @@ const { protect } = require('../middleware/auth')
 const { syncStaffGroups } = require('../utils/groupSync')
 const { recordAudit } = require('../utils/audit')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
+const { buildAdminScope } = require('../utils/adminScope')
 
 
 function canManageStatus(req, res, next) {
@@ -32,8 +33,16 @@ router.get('/audit', protect, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Not authorized to view audit logs' })
     }
     const AuditLog = require('../models/AuditLog')
-    const filter = req.user.role === 'hod' ? { 'metadata.deptCode': req.user.deptCode } : {}
-    const logs = await AuditLog.find(filter)
+    let departmentCodes = []
+    let actorIds = []
+    if (req.user.role === 'dean') {
+      ;[departmentCodes, actorIds] = await Promise.all([
+        User.distinct('deptCode', { facultyCode: req.user.facultyCode }),
+        User.distinct('_id', { facultyCode: req.user.facultyCode })
+      ])
+    }
+    const { auditFilter } = buildAdminScope(req.user.role, req.user, { departmentCodes, actorIds })
+    const logs = await AuditLog.find(auditFilter)
       .populate('actor', 'displayName role department')
       .sort({ createdAt: -1 })
       .limit(100)
@@ -50,14 +59,18 @@ router.get('/overview', protect, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Not authorized to view administrative statistics' })
     }
 
-    const base = req.user.role === 'hod' ? { deptCode: req.user.deptCode } : {}
+    let departmentCodes = []
+    if (req.user.role === 'dean') {
+      departmentCodes = await User.distinct('deptCode', { facultyCode: req.user.facultyCode })
+    }
+    const scope = buildAdminScope(req.user.role, req.user, { departmentCodes })
     const [users, activeUsers, businesses, pendingBusinesses, timetableEntries, announcements] = await Promise.all([
-      User.countDocuments({ ...base }),
-      User.countDocuments({ ...base, accountStatus: 'active' }),
-      Business.countDocuments(),
-      Business.countDocuments({ status: 'pending' }),
-      Timetable.countDocuments(base),
-      Announcement.countDocuments(req.user.role === 'hod' ? { deptCode: req.user.deptCode } : {})
+      User.countDocuments(scope.userFilter),
+      User.countDocuments({ ...scope.userFilter, accountStatus: 'active' }),
+      scope.hasGlobalMarketplaceAccess ? Business.countDocuments() : Promise.resolve(null),
+      scope.hasGlobalMarketplaceAccess ? Business.countDocuments({ status: 'pending' }) : Promise.resolve(null),
+      Timetable.countDocuments(scope.timetableFilter),
+      Announcement.countDocuments(scope.announcementFilter)
     ])
 
     res.json({
