@@ -6,6 +6,7 @@ const { recordAudit } = require('../utils/audit')
 const { protect } = require('../middleware/auth')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
 const mongoose = require('mongoose')
+const { createAnnouncementNotifications } = require('../utils/announcementNotifications')
 
 const STAFF_ROLES = ['hod', 'dean', 'dpr', 'super_admin']
 
@@ -153,6 +154,12 @@ router.post('/', protect, canPublish, async (req, res) => {
     })
 
     await recordAudit({ actor: req.user._id, action: 'announcement.created', targetType: 'Announcement', targetId: announcement._id, metadata: { audience, deptCode: announcement.deptCode, facultyCode: announcement.facultyCode } })
+
+    try {
+      await createAnnouncementNotifications(announcement)
+    } catch (notificationError) {
+      console.error('Announcement created but inbox fan-out failed:', notificationError.message)
+    }
 
     res.status(201).json({ success: true, data: announcement })
   } catch (error) {
