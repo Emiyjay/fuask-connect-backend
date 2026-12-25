@@ -6,6 +6,11 @@ const POLL_INTERVAL_MS = 5000
 const LOCK_TIMEOUT_MS = 2 * 60 * 1000
 const BASE_RETRY_MS = 5000
 const MAX_RETRY_MS = 60 * 60 * 1000
+function getRetryDelayMs(attempt) {
+  const exponent = Math.max(0, Number(attempt || 1) - 1)
+  return Math.min(BASE_RETRY_MS * (2 ** exponent), MAX_RETRY_MS)
+}
+
 let timer = null
 let running = false
 
@@ -41,7 +46,7 @@ async function processOne() {
     )
   } catch (error) {
     const exhausted = job.attempts >= job.maxAttempts
-    const delay = Math.min(BASE_RETRY_MS * (2 ** Math.max(0, job.attempts - 1)), MAX_RETRY_MS)
+    const delay = getRetryDelayMs(job.attempts)
     await NotificationOutbox.updateOne(
       { _id: job._id, status: 'processing', lockedAt: now },
       {
@@ -82,4 +87,4 @@ function startNotificationOutboxWorker() {
   console.log('Notification outbox worker started')
 }
 
-module.exports = { startNotificationOutboxWorker, processOne }
+module.exports = { startNotificationOutboxWorker, processOne, getRetryDelayMs }
