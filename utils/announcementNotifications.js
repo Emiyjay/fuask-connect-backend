@@ -42,7 +42,9 @@ async function createAnnouncementNotifications(announcement) {
       inserted += result.length
     } catch (error) {
       inserted += error.insertedDocs?.length || 0
-      if (error.code !== 11000 && !error.writeErrors?.every(item => item.code === 11000)) throw error
+      const writeErrors = error.writeErrors || error.result?.getWriteErrors?.() || []
+      const duplicateOnly = error.code === 11000 && (!writeErrors.length || writeErrors.every(item => item.code === 11000))
+      if (!duplicateOnly) throw error
     }
   }
   return inserted
