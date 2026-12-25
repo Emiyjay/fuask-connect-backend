@@ -22,7 +22,7 @@ const validatePassword = require('../utils/validatePassword')
 const { sendOTPEmail } = require('../utils/sendEmail')
 const { syncStudentGroups, syncStaffGroups } = require('../utils/groupSync')
 const { protect } = require('../middleware/auth')
-const { getDepartmentByCode } = require('../utils/validateMatric')
+const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
 const validateEmail = require('../utils/validateEmail')
 
 
@@ -626,10 +626,23 @@ router.patch('/fcm-token', protect, async (req, res) => {
 })
 
 router.get('/me', protect, async (req, res) => {
-  res.status(200).json({
-    success: true,
-    data: req.user
-  })
+  try {
+    // Always expose the canonical faculty label derived from the verified faculty code.
+    // This repairs legacy profile records without changing their IDs or academic grouping.
+    const canonicalFaculty = getFacultyByCode(req.user.facultyCode)
+    if (canonicalFaculty && req.user.faculty !== canonicalFaculty.faculty) {
+      req.user.faculty = canonicalFaculty.faculty
+      await req.user.save()
+    }
+
+    res.status(200).json({
+      success: true,
+      data: req.user
+    })
+  } catch (error) {
+    console.error('Could not normalize faculty profile:', error.message || error)
+    res.status(500).json({ success: false, error: 'Could not load your profile' })
+  }
 })
 
 module.exports = router
