@@ -7,21 +7,22 @@ const { getEnrollmentYearForLevel } = require('./academicSession')
  * eventKey is stable for a particular saved version, so retries cannot create
  * duplicate inbox items for the same event and recipient.
  */
+function getLevelRecipientFilter(deptCode, level) {
+  const enrollmentYear = getEnrollmentYearForLevel(level)
+  if (!deptCode || !enrollmentYear) return null
+  return { deptCode, enrollmentYear, role: 'student', accountStatus: 'active' }
+}
+
 async function createLevelNotifications({
   deptCode, level, category, title, body, sourceType, sourceId,
   eventVersion, priority = 'important', actionPath = '/timetable'
 }) {
-  const enrollmentYear = getEnrollmentYearForLevel(level)
-  if (!deptCode || !enrollmentYear || !sourceId || !eventVersion) {
+  const recipientFilter = getLevelRecipientFilter(deptCode, level)
+  if (!recipientFilter || !sourceId || !eventVersion) {
     throw new Error('Academic notification targeting data is incomplete')
   }
 
-  const recipients = await User.find({
-    deptCode,
-    enrollmentYear,
-    role: 'student',
-    accountStatus: 'active'
-  }).select('_id').lean()
+  const recipients = await User.find(recipientFilter).select('_id').lean()
 
   if (!recipients.length) return 0
 
@@ -54,4 +55,4 @@ async function createLevelNotifications({
   return inserted
 }
 
-module.exports = { createLevelNotifications }
+module.exports = { createLevelNotifications, getLevelRecipientFilter }
