@@ -4,11 +4,9 @@ const router = express.Router()
 const Timetable = require('../models/Timetable')
 const ExamSchedule = require('../models/ExamSchedule')
 const TimetableDocument = require('../models/TimetableDocument')
-const User = require('../models/User')
 const { protect } = require('../middleware/auth')
 const { uploadField } = require('../middleware/upload')
-const { sendPushToMany } = require('../utils/sendPush')
-const { getEnrollmentYearForLevel } = require('../utils/academicSession')
+const { enqueueAcademicNotification } = require('../utils/academicNotificationEvents')
 const { getDepartmentByCode, isValidDepartmentFacultyPair } = require('../utils/validateMatric')
 const mongoose = require('mongoose')
 
@@ -39,13 +37,6 @@ function getExamUrgency(examDate) {
   if (diffDays <= 1) return 'red'
   if (diffDays <= 7) return 'yellow'
   return 'green'
-}
-
-async function notifyLevelStudents(deptCode, level, title, body) {
-  const targetEnrollmentYear = getEnrollmentYearForLevel(level)
-  if (!targetEnrollmentYear) return
-  const students = await User.find({ deptCode, enrollmentYear: targetEnrollmentYear, role: 'student' }).select('fcmToken')
-  sendPushToMany(students.map(s => s.fcmToken), title, body)
 }
 
 router.get('/mine', protect, async (req, res) => {
@@ -84,6 +75,7 @@ router.get('/department/:deptCode', protect, async (req, res) => {
 })
 
 router.post('/', protect, isOwnDeptHOD, async (req, res) => {
+  let notificationStatus = 'queued'
   try {
     const { deptCode, facultyCode, level, courseCode, courseTitle, dayOfWeek, startTime, endTime, venue, lecturerName } = req.body
 
@@ -107,9 +99,9 @@ router.post('/', protect, isOwnDeptHOD, async (req, res) => {
       createdBy: req.user._id
     })
 
-    notifyLevelStudents(department.deptCode, level, 'Timetable updated', `${courseCode} added — ${dayOfWeek} ${startTime}, ${venue}`)
-
-    res.status(201).json({ success: true, message: 'Class added to timetable', data: entry })
+    try { await enqueueAcademicNotification({ source: entry, category: 'timetable', title: 'Timetable updated', body: `${courseCode} added — ${dayOfWeek} ${startTime}, ${venue}` }) }
+    catch (notificationError) { notificationStatus = 'not_queued'; console.error('Timetable inbox enqueue failed:', notificationError.message) }
+    res.status(201).json({ success: true, message: 'Class added to timetable', notificationStatus, data: entry })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to add class' })
@@ -117,6 +109,7 @@ router.post('/', protect, isOwnDeptHOD, async (req, res) => {
 })
 
 router.delete('/:id', protect, async (req, res) => {
+  let notificationStatus = 'queued'
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, error: 'Invalid timetable ID' })
@@ -131,7 +124,9 @@ router.delete('/:id', protect, async (req, res) => {
     }
 
     await Timetable.deleteOne({ _id: entry._id })
-    res.status(200).json({ success: true, message: 'Class removed' })
+    try { await enqueueAcademicNotification({ source: entry, category: 'timetable', title: 'Timetable change', body: `${entry.courseCode} class on ${entry.dayOfWeek} has been removed`, eventVersion: `deleted:${new Date().toISOString()}` }) }
+    catch (notificationError) { notificationStatus = 'not_queued'; console.error('Timetable inbox enqueue failed:', notificationError.message) }
+    res.status(200).json({ success: true, message: 'Class removed', notificationStatus })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to remove class' })
@@ -222,6 +217,7 @@ router.get('/exams/mine', protect, async (req, res) => {
 })
 
 router.post('/exams', protect, isOwnDeptHOD, async (req, res) => {
+  let notificationStatus = 'queued'
   try {
     const { deptCode, facultyCode, level, courseCode, courseTitle, examDate, startTime, endTime, venue } = req.body
 
@@ -245,9 +241,9 @@ router.post('/exams', protect, isOwnDeptHOD, async (req, res) => {
       createdBy: req.user._id
     })
 
-    notifyLevelStudents(department.deptCode, level, 'New exam scheduled', `${courseCode} exam on ${new Date(examDate).toDateString()}`)
-
-    res.status(201).json({ success: true, message: 'Exam scheduled', data: exam })
+    try { await enqueueAcademicNotification({ source: exam, category: 'exam', title: 'New exam scheduled', body: `${courseCode} exam on ${new Date(examDate).toDateString()}` }) }
+    catch (notificationError) { notificationStatus = 'not_queued'; console.error('Exam inbox enqueue failed:', notificationError.message) }
+    res.status(201).json({ success: true, message: 'Exam scheduled', notificationStatus, data: exam })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to schedule exam' })
@@ -255,6 +251,7 @@ router.post('/exams', protect, isOwnDeptHOD, async (req, res) => {
 })
 
 router.delete('/exams/:id', protect, async (req, res) => {
+  let notificationStatus = 'queued'
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, error: 'Invalid exam ID' })
@@ -269,7 +266,9 @@ router.delete('/exams/:id', protect, async (req, res) => {
     }
 
     await ExamSchedule.deleteOne({ _id: exam._id })
-    res.status(200).json({ success: true, message: 'Exam removed' })
+    try { await enqueueAcademicNotification({ source: exam, category: 'exam', title: 'Exam schedule changed', body: `${exam.courseCode} exam scheduled for ${new Date(exam.examDate).toDateString()} has been removed`, eventVersion: `deleted:${new Date().toISOString()}` }) }
+    catch (notificationError) { notificationStatus = 'not_queued'; console.error('Exam inbox enqueue failed:', notificationError.message) }
+    res.status(200).json({ success: true, message: 'Exam removed', notificationStatus })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to remove exam' })
