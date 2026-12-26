@@ -12,9 +12,11 @@ async function notifyAcademicEvent(payload) {
   try {
     const eventKey = [payload.sourceType, payload.sourceId.toString(), payload.eventVersion].join(':')
     await enqueueNotification({ eventKey, type: 'academic', payload })
+    return 'queued'
   } catch (error) {
-    // Do not fail an authorised academic publishing action because inbox fan-out failed.
+    // Preserve the authorised publishing action, but expose failed inbox enqueue to the caller.
     console.error('Academic notification fan-out failed:', error)
+    return 'not_queued'
   }
 }
 
@@ -69,7 +71,7 @@ router.post('/classes', async (req, res) => {
       createdBy: req.user._id
     })
 
-    await notifyAcademicEvent({
+    const notificationStatus = await notifyAcademicEvent({
       deptCode: entry.deptCode,
       level: entry.level,
       category: 'timetable',
@@ -80,7 +82,7 @@ router.post('/classes', async (req, res) => {
       eventVersion: entry.createdAt.toISOString()
     })
 
-    res.status(201).json({ success: true, data: entry })
+    res.status(201).json({ success: true, notificationStatus, data: entry })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to add class' })
@@ -106,7 +108,7 @@ router.patch('/classes/:id', async (req, res) => {
     if (!changed) return res.json({ success: true, data: entry })
 
     await entry.save()
-    await notifyAcademicEvent({
+    const notificationStatus = await notifyAcademicEvent({
       deptCode: entry.deptCode,
       level: entry.level,
       category: 'timetable',
@@ -117,7 +119,7 @@ router.patch('/classes/:id', async (req, res) => {
       eventVersion: entry.updatedAt.toISOString()
     })
 
-    res.json({ success: true, data: entry })
+    res.json({ success: true, notificationStatus, data: entry })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to update class' })
@@ -130,7 +132,7 @@ router.delete('/classes/:id', async (req, res) => {
     if (!entry) return res.status(404).json({ success: false, error: 'Class not found in your department' })
 
     await Timetable.deleteOne({ _id: entry._id })
-    await notifyAcademicEvent({
+    const notificationStatus = await notifyAcademicEvent({
       deptCode: entry.deptCode,
       level: entry.level,
       category: 'timetable',
@@ -142,7 +144,7 @@ router.delete('/classes/:id', async (req, res) => {
       eventVersion: `deleted:${new Date().toISOString()}`
     })
 
-    res.json({ success: true, message: 'Class removed' })
+    res.json({ success: true, message: 'Class removed', notificationStatus })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to remove class' })
@@ -175,7 +177,7 @@ router.post('/exams', async (req, res) => {
       createdBy: req.user._id
     })
 
-    await notifyAcademicEvent({
+    const notificationStatus = await notifyAcademicEvent({
       deptCode: exam.deptCode,
       level: exam.level,
       category: 'exam',
@@ -188,7 +190,7 @@ router.post('/exams', async (req, res) => {
       actionPath: '/timetable'
     })
 
-    res.status(201).json({ success: true, data: exam })
+    res.status(201).json({ success: true, notificationStatus, data: exam })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to schedule exam' })
@@ -201,7 +203,7 @@ router.delete('/exams/:id', async (req, res) => {
     if (!exam) return res.status(404).json({ success: false, error: 'Exam not found in your department' })
 
     await ExamSchedule.deleteOne({ _id: exam._id })
-    await notifyAcademicEvent({
+    const notificationStatus = await notifyAcademicEvent({
       deptCode: exam.deptCode,
       level: exam.level,
       category: 'exam',
@@ -214,7 +216,7 @@ router.delete('/exams/:id', async (req, res) => {
       actionPath: '/timetable'
     })
 
-    res.json({ success: true, message: 'Exam removed' })
+    res.json({ success: true, message: 'Exam removed', notificationStatus })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to remove exam' })
@@ -240,7 +242,7 @@ router.post('/document', uploadField('file', 'fuask-connect/timetables'), async 
       { upsert: true, new: true, setDefaultsOnInsert: true }
     )
 
-    await notifyAcademicEvent({
+    const notificationStatus = await notifyAcademicEvent({
       deptCode: doc.deptCode,
       level: doc.level,
       category: 'timetable',
@@ -251,7 +253,7 @@ router.post('/document', uploadField('file', 'fuask-connect/timetables'), async 
       eventVersion: doc.updatedAt.toISOString()
     })
 
-    res.json({ success: true, data: doc })
+    res.json({ success: true, notificationStatus, data: doc })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to upload timetable document' })
