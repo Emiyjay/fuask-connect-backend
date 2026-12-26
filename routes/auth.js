@@ -412,11 +412,10 @@ router.post('/resend-otp', resendOtpLimiter, async (req, res) => {
     })
   } catch (error) {
     console.error('Resend OTP failed:', error.message || error)
-    // Do not report success when the email provider rejected or failed the send.
-    // Keep the response message generic so provider details and account data stay private.
-    res.status(503).json({
-      success: false,
-      error: 'We could not confirm that a new verification code was sent. Please try again later.'
+    // Match the unknown/verified-account response even when the mail provider fails.
+    res.status(200).json({
+      success: true,
+      message: 'If an unverified account exists for that email, a new code may be sent. Check your inbox and spam folder.'
     })
   }
 })
@@ -523,10 +522,10 @@ router.post('/forgot-password', forgotPasswordLimiter, async (req, res) => {
       await issuePasswordResetOTP(user)
     }
 
-    res.status(200).json({ success: true, message: 'If that email is registered, a reset code has been sent.' })
+    res.status(200).json({ success: true, message: 'If that email is registered, a reset code may be sent. If it does not arrive, check your spam folder or try again later.' })
   } catch (error) {
     console.error('Forgot password request failed:', error.message || error)
-    res.status(500).json({ success: false, error: 'Failed to process request' })
+    res.status(200).json({ success: true, message: 'If that email is registered, a reset code may be sent. If it does not arrive, check your spam folder or try again later.' })
   }
 })
 
