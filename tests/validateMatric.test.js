@@ -58,3 +58,76 @@ test('rejects matric numbers issued before 2025', () => {
   const result = validateMatric('FUAS/CPC/CSE/24/0001')
   assert.equal(result.valid, false)
 })
+
+
+test('generates the confirmed Cyber Security Direct Entry format', () => {
+  const result = buildMatricNumber({
+    serialNumber: '0002',
+    enrollmentYear: 2026,
+    facultyCode: 'CPC',
+    deptCode: 'CSE',
+    admissionType: 'DIRECT_ENTRY'
+  })
+  assert.equal(result.valid, true)
+  assert.equal(result.matricNumber, 'FUAS/CPC/CSE/26/DE/0002')
+  assert.equal(result.admissionType, 'DIRECT_ENTRY')
+  assert.equal(validateMatric('FUAS/CPC/CSE/26/DE/0002').valid, true)
+})
+
+test('generates confirmed Allied Health standard matric formats', () => {
+  const physiotherapy = buildMatricNumber({
+    serialNumber: '0007',
+    enrollmentYear: 2026,
+    facultyCode: 'AHS',
+    deptCode: 'DT'
+  })
+  const communityHealth = buildMatricNumber({
+    serialNumber: '0012',
+    enrollmentYear: 2026,
+    facultyCode: 'AHS',
+    deptCode: 'CHS'
+  })
+
+  assert.equal(physiotherapy.valid, true)
+  assert.equal(physiotherapy.matricNumber, 'FUAS/AHS/DT/26/0007')
+  assert.equal(physiotherapy.department, 'Doctor of Physiotherapy')
+  assert.equal(communityHealth.valid, true)
+  assert.equal(communityHealth.matricNumber, 'FUAS/AHS/CHS/26/0012')
+  assert.equal(communityHealth.department, 'Community Health Science')
+})
+
+test('rejects Direct Entry formats that have not been confirmed for a department', () => {
+  const result = buildMatricNumber({
+    serialNumber: '0002',
+    enrollmentYear: 2026,
+    facultyCode: 'AHS',
+    deptCode: 'DT',
+    admissionType: 'DIRECT_ENTRY'
+  })
+  assert.equal(result.valid, false)
+  assert.match(result.error, /not yet been confirmed/)
+  assert.equal(validateMatric('FUAS/AHS/DT/26/DE/0002').valid, false)
+})
+
+test('does not invent a transfer matriculation format', () => {
+  const result = buildMatricNumber({
+    serialNumber: '0002',
+    enrollmentYear: 2026,
+    facultyCode: 'CPC',
+    deptCode: 'CSE',
+    admissionType: 'TRANSFER'
+  })
+  assert.equal(result.valid, false)
+  assert.match(result.error, /transfer students has not yet been confirmed/)
+})
+
+test('rejects unsupported admission categories', () => {
+  const result = buildMatricNumber({
+    serialNumber: '0002',
+    enrollmentYear: 2026,
+    facultyCode: 'CPC',
+    deptCode: 'CSE',
+    admissionType: 'SPECIAL'
+  })
+  assert.equal(result.valid, false)
+})
