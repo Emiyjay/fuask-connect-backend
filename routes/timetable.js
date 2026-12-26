@@ -131,7 +131,7 @@ router.delete('/:id', protect, async (req, res) => {
 
     await Timetable.deleteOne({ _id: entry._id })
     try {
-      await enqueueAcademicNotification({ source: entry, category: 'timetable', title: 'Timetable change', body: `${entry.courseCode} class on ${entry.dayOfWeek} has been removed` })
+      await enqueueAcademicNotification({ source: entry, category: 'timetable', title: 'Timetable change', body: `${entry.courseCode} class on ${entry.dayOfWeek} has been removed`, eventVersion: `deleted:${new Date().toISOString()}` })
     } catch (notificationError) {
       notificationStatus = 'not_queued'
       console.error('Timetable entry removed but inbox event enqueue failed:', notificationError.message)
@@ -282,7 +282,7 @@ router.delete('/exams/:id', protect, async (req, res) => {
 
     await ExamSchedule.deleteOne({ _id: exam._id })
     try {
-      await enqueueAcademicNotification({ source: exam, category: 'exam', title: 'Exam schedule changed', body: `${exam.courseCode} exam scheduled for ${new Date(exam.examDate).toDateString()} has been removed` })
+      await enqueueAcademicNotification({ source: exam, category: 'exam', title: 'Exam schedule changed', body: `${exam.courseCode} exam scheduled for ${new Date(exam.examDate).toDateString()} has been removed`, eventVersion: `deleted:${new Date().toISOString()}` })
     } catch (notificationError) {
       notificationStatus = 'not_queued'
       console.error('Exam schedule removed but inbox event enqueue failed:', notificationError.message)
