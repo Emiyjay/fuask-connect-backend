@@ -145,7 +145,24 @@ For every run record:
 - Provider quotas, throttling and email/push side effects.
 - Findings, decision, owner and retest link.
 
-## 10. Current status
+## 10. Render infrastructure audit (read-only, 2026-12-26)
+
+The connected Render workspace currently lists two separate free web services connected to the same backend repository and `main` branch. Both are configured for one instance in Virginia with automatic deploys:
+
+| Service | Render URL | Latest observed deployment/log state |
+|---|---|---|
+| `fuask-connect-backend` (`srv-d9ee5d3rjlhs73c8t0kg`) | `https://fuask-connect-backend.onrender.com` | Deployment of backend commit `3b56785e2459e00ea3bb1084904e70a7a056ab86` is live. Logs on 2026-12-26 show Firebase Admin initialised and MongoDB connected. |
+| `fuask-connect-backend-1` (`srv-dc93b37avr4c73bu3lcg`) | `https://fuask-connect-backend-1.onrender.com` | Latest deployment update recorded as failed. Logs on 2026-12-24 show MongoDB authentication failure (`bad auth`) followed by repeated process restarts. |
+
+The second service's environment-variable *names* did not include `FIREBASE_SERVICE_ACCOUNT`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `ALLOWED_ORIGINS` or Cloudinary/Resend configuration at audit time; its `MONGODB_URI` key was present but its connection failed authentication. No secret values were read. The first service had the Firebase, JWT, MongoDB, allowed-origin and provider variable names, and its latest logs showed successful Firebase and MongoDB initialisation.
+
+**Required resolution:** confirm which Render service owns the production custom domain and is the intended release target; confirm whether the second service is obsolete, staging, or intentionally retained. Do not delete, suspend, reconfigure or redeploy either service until that ownership and domain mapping are verified.
+
+Render metrics returned no HTTP request-count or latency series for either service in the inspected query. Only a very small CPU/memory sample was returned for the live service, which is not sufficient to establish capacity or performance. Obtain an observability source that records request volume and latency before any capacity claim.
+
+This audit was read-only. No service settings, environment values, deployments or data were changed.
+
+## 11. Current status
 
 - Release readiness programme created on an isolated branch.
 - A guarded, low-volume k6 baseline script is provided separately.
