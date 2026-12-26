@@ -4,8 +4,38 @@ const Material = require('../models/Material')
 const { uploadField } = require('../middleware/upload')
 const { protect } = require('../middleware/auth')
 const GroupMembership = require('../models/GroupMembership')
+const Group = require('../models/Group')
+const mongoose = require('mongoose')
+const { canShareMaterialToGroup } = require('../utils/materialAccess')
 
-router.post('/upload', protect, ...uploadField('file', 'fuask-connect/materials'), async (req, res) => {
+async function authorizeMaterialUpload(req, res, next) {
+  try {
+    const shared = req.body.isPrivate === 'false' || req.body.isPrivate === false
+    const materialScope = req.body.scope === 'cohort' ? 'cohort' : 'general'
+    if (!shared || materialScope !== 'cohort') return next()
+
+    if (!req.body.groupId || !mongoose.isValidObjectId(req.body.groupId)) {
+      return res.status(400).json({ success: false, error: 'A valid groupId is required for cohort-shared materials' })
+    }
+
+    const group = await Group.findById(req.body.groupId).select('type')
+    if (!group || group.type !== 'cohort') {
+      return res.status(404).json({ success: false, error: 'Cohort group not found' })
+    }
+
+    const membership = await GroupMembership.findOne({ groupId: req.body.groupId, userId: req.user._id })
+    if (!canShareMaterialToGroup({ shared, scope: materialScope, groupType: group.type, isMember: Boolean(membership), role: req.user.role })) {
+      return res.status(403).json({ success: false, error: 'You must belong to this cohort to share materials with it' })
+    }
+
+    next()
+  } catch (error) {
+    console.error(error)
+    res.status(500).json({ success: false, error: 'Could not verify cohort material permissions' })
+  }
+}
+
+router.post('/upload', protect, authorizeMaterialUpload, ...uploadField('file', 'fuask-connect/materials'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ success: false, error: 'No file was uploaded' })
