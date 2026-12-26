@@ -4,13 +4,11 @@ const router = express.Router()
 const Timetable = require('../models/Timetable')
 const ExamSchedule = require('../models/ExamSchedule')
 const TimetableDocument = require('../models/TimetableDocument')
-const User = require('../models/User')
 const { protect } = require('../middleware/auth')
 const { uploadField } = require('../middleware/upload')
-const { sendPushToMany } = require('../utils/sendPush')
-const { getEnrollmentYearForLevel } = require('../utils/academicSession')
 const { getDepartmentByCode, isValidDepartmentFacultyPair } = require('../utils/validateMatric')
 const mongoose = require('mongoose')
+const { enqueueAcademicNotification } = require('../utils/academicNotificationEvents')
 
 function isOwnDeptHOD(req, res, next) {
   if (req.user.role !== 'hod') {
@@ -41,12 +39,6 @@ function getExamUrgency(examDate) {
   return 'green'
 }
 
-async function notifyLevelStudents(deptCode, level, title, body) {
-  const targetEnrollmentYear = getEnrollmentYearForLevel(level)
-  if (!targetEnrollmentYear) return
-  const students = await User.find({ deptCode, enrollmentYear: targetEnrollmentYear, role: 'student' }).select('fcmToken')
-  sendPushToMany(students.map(s => s.fcmToken), title, body)
-}
 
 router.get('/mine', protect, async (req, res) => {
   try {
@@ -107,7 +99,11 @@ router.post('/', protect, isOwnDeptHOD, async (req, res) => {
       createdBy: req.user._id
     })
 
-    notifyLevelStudents(department.deptCode, level, 'Timetable updated', `${courseCode} added — ${dayOfWeek} ${startTime}, ${venue}`)
+    try {
+      await enqueueAcademicNotification({ source: entry, category: 'timetable', title: 'Timetable updated', body: `${courseCode} added — ${dayOfWeek} ${startTime}, ${venue}` })
+    } catch (notificationError) {
+      console.error('Timetable entry created but inbox event enqueue failed:', notificationError.message)
+    }
 
     res.status(201).json({ success: true, message: 'Class added to timetable', data: entry })
   } catch (error) {
@@ -245,7 +241,11 @@ router.post('/exams', protect, isOwnDeptHOD, async (req, res) => {
       createdBy: req.user._id
     })
 
-    notifyLevelStudents(department.deptCode, level, 'New exam scheduled', `${courseCode} exam on ${new Date(examDate).toDateString()}`)
+    try {
+      await enqueueAcademicNotification({ source: exam, category: 'examination', title: 'New exam scheduled', body: `${courseCode} exam on ${new Date(examDate).toDateString()}` })
+    } catch (notificationError) {
+      console.error('Exam schedule created but inbox event enqueue failed:', notificationError.message)
+    }
 
     res.status(201).json({ success: true, message: 'Exam scheduled', data: exam })
   } catch (error) {
