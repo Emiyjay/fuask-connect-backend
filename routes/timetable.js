@@ -115,6 +115,7 @@ router.post('/', protect, isOwnDeptHOD, async (req, res) => {
 })
 
 router.delete('/:id', protect, async (req, res) => {
+  let notificationStatus = 'queued'
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, error: 'Invalid timetable ID' })
@@ -129,7 +130,13 @@ router.delete('/:id', protect, async (req, res) => {
     }
 
     await Timetable.deleteOne({ _id: entry._id })
-    res.status(200).json({ success: true, message: 'Class removed' })
+    try {
+      await enqueueAcademicNotification({ source: entry, category: 'timetable', title: 'Timetable change', body: `${entry.courseCode} class on ${entry.dayOfWeek} has been removed` })
+    } catch (notificationError) {
+      notificationStatus = 'not_queued'
+      console.error('Timetable entry removed but inbox event enqueue failed:', notificationError.message)
+    }
+    res.status(200).json({ success: true, message: 'Class removed', notificationStatus })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to remove class' })
@@ -259,6 +266,7 @@ router.post('/exams', protect, isOwnDeptHOD, async (req, res) => {
 })
 
 router.delete('/exams/:id', protect, async (req, res) => {
+  let notificationStatus = 'queued'
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, error: 'Invalid exam ID' })
@@ -273,7 +281,13 @@ router.delete('/exams/:id', protect, async (req, res) => {
     }
 
     await ExamSchedule.deleteOne({ _id: exam._id })
-    res.status(200).json({ success: true, message: 'Exam removed' })
+    try {
+      await enqueueAcademicNotification({ source: exam, category: 'exam', title: 'Exam schedule changed', body: `${exam.courseCode} exam scheduled for ${new Date(exam.examDate).toDateString()} has been removed` })
+    } catch (notificationError) {
+      notificationStatus = 'not_queued'
+      console.error('Exam schedule removed but inbox event enqueue failed:', notificationError.message)
+    }
+    res.status(200).json({ success: true, message: 'Exam removed', notificationStatus })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to remove exam' })
