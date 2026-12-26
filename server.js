@@ -26,6 +26,9 @@ app.use(cors({
   }
 }))
 
+// Keep platform health probes independent of user-facing API rate limits.
+app.use('/health', require('./routes/health'))
+
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 100,
