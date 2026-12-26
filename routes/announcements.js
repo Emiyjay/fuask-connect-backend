@@ -85,6 +85,7 @@ router.get('/manage', protect, canPublish, async (req, res) => {
 })
 
 router.post('/', protect, canPublish, async (req, res) => {
+  let notificationStatus = 'queued'
   try {
     const { title, body, audience = 'all', facultyCode, deptCode, level, expiresAt } = req.body
 
@@ -159,10 +160,11 @@ router.post('/', protect, canPublish, async (req, res) => {
       const eventKey = ['Announcement', announcement._id.toString(), announcement.createdAt.toISOString()].join(':')
       await enqueueNotification({ eventKey, type: 'announcement', payload: announcement.toObject() })
     } catch (notificationError) {
+      notificationStatus = 'not_queued'
       console.error('Announcement created but inbox event enqueue failed:', notificationError.message)
     }
 
-    res.status(201).json({ success: true, data: announcement })
+    res.status(201).json({ success: true, notificationStatus, data: announcement })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to publish announcement' })
