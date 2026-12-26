@@ -17,7 +17,7 @@ test('notification cursor builds stable compound descending boundary', () => {
   assert.equal(result.valid, true)
   assert.equal(result.filter.$or.length, 2)
   assert.deepEqual(result.filter.$or[0].createdAt.$lt, new Date('2026-12-26T10:00:00.000Z'))
-  assert.equal(result.filter.$or[1]._id.toString(), new mongoose.Types.ObjectId(id).toString())
+  assert.equal(result.filter.$or[1]._id.toHexString(), new mongoose.Types.ObjectId(id).toHexString())
 })
 
 test('notification limit is bounded to 1–50 with a safe default', () => {
