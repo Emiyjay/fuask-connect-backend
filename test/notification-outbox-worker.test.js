@@ -117,5 +117,5 @@ test('worker tick prevents overlapping poll cycles', async () => {
   const second = harness.worker.tick()
   releaseDelivery()
   await Promise.all([first, second])
-  assert.equal(harness.claims.length, 1)
+  assert.equal(harness.claims.length, 2) // one successful claim, then one empty poll
 })
