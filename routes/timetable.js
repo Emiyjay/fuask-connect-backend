@@ -76,6 +76,7 @@ router.get('/department/:deptCode', protect, async (req, res) => {
 })
 
 router.post('/', protect, isOwnDeptHOD, async (req, res) => {
+  let notificationStatus = 'queued'
   try {
     const { deptCode, facultyCode, level, courseCode, courseTitle, dayOfWeek, startTime, endTime, venue, lecturerName } = req.body
 
@@ -102,10 +103,11 @@ router.post('/', protect, isOwnDeptHOD, async (req, res) => {
     try {
       await enqueueAcademicNotification({ source: entry, category: 'timetable', title: 'Timetable updated', body: `${courseCode} added — ${dayOfWeek} ${startTime}, ${venue}` })
     } catch (notificationError) {
+      notificationStatus = 'not_queued'
       console.error('Timetable entry created but inbox event enqueue failed:', notificationError.message)
     }
 
-    res.status(201).json({ success: true, message: 'Class added to timetable', data: entry })
+    res.status(201).json({ success: true, message: 'Class added to timetable', notificationStatus, data: entry })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to add class' })
@@ -218,6 +220,7 @@ router.get('/exams/mine', protect, async (req, res) => {
 })
 
 router.post('/exams', protect, isOwnDeptHOD, async (req, res) => {
+  let notificationStatus = 'queued'
   try {
     const { deptCode, facultyCode, level, courseCode, courseTitle, examDate, startTime, endTime, venue } = req.body
 
@@ -244,10 +247,11 @@ router.post('/exams', protect, isOwnDeptHOD, async (req, res) => {
     try {
       await enqueueAcademicNotification({ source: exam, category: 'examination', title: 'New exam scheduled', body: `${courseCode} exam on ${new Date(examDate).toDateString()}` })
     } catch (notificationError) {
+      notificationStatus = 'not_queued'
       console.error('Exam schedule created but inbox event enqueue failed:', notificationError.message)
     }
 
-    res.status(201).json({ success: true, message: 'Exam scheduled', data: exam })
+    res.status(201).json({ success: true, message: 'Exam scheduled', notificationStatus, data: exam })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: 'Failed to schedule exam' })
