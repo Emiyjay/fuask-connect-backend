@@ -10,7 +10,9 @@ function getAnnouncementRecipientFilter(announcement) {
   if (announcement.audience === 'department') filter.deptCode = announcement.deptCode
   if (announcement.audience === 'level') {
     filter.deptCode = announcement.deptCode
-    filter.enrollmentYear = require('./academicSession').getEnrollmentYearForLevel(announcement.level)
+    const enrollmentYear = require('./academicSession').getEnrollmentYearForLevel(announcement.level)
+    if (!enrollmentYear) throw new Error('Unsupported announcement level')
+    filter.enrollmentYear = enrollmentYear
   }
   return filter
 }
