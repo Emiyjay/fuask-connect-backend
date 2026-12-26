@@ -121,7 +121,7 @@ test('MongoDB worker retries failed delivery and recovers stale processing locks
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 })
   const retryKey = 'integration-retry:' + new mongoose.Types.ObjectId().toString()
   const staleKey = 'integration-stale:' + new mongoose.Types.ObjectId().toString()
-  const fixedNow = new Date('2026-12-26T12:00:00.000Z')
+  const fixedNow = new Date()
   const clock = () => new Date(fixedNow)
   try {
     await NotificationOutbox.syncIndexes()
@@ -132,7 +132,7 @@ test('MongoDB worker retries failed delivery and recovers stale processing locks
       status: 'pending',
       attempts: 0,
       maxAttempts: 3,
-      nextAttemptAt: new Date('2026-12-26T11:00:00.000Z')
+      nextAttemptAt: new Date(fixedNow.getTime() - 60_000)
     })
 
     let attempts = 0
@@ -150,7 +150,7 @@ test('MongoDB worker retries failed delivery and recovers stale processing locks
     assert.equal(retryJob.status, 'pending')
     assert.equal(retryJob.attempts, 1)
     assert.equal(retryJob.lastError, 'temporary integration failure')
-    assert.equal(retryJob.nextAttemptAt.toISOString(), '2026-12-26T12:00:05.000Z')
+    assert.equal(retryJob.nextAttemptAt.getTime(), fixedNow.getTime() + 5000)
 
     await NotificationOutbox.updateOne(
       { eventKey: retryKey },
@@ -168,7 +168,7 @@ test('MongoDB worker retries failed delivery and recovers stale processing locks
       status: 'processing',
       attempts: 1,
       maxAttempts: 3,
-      lockedAt: new Date('2026-12-26T10:00:00.000Z'),
+      lockedAt: new Date(fixedNow.getTime() - 3 * 60_000),
       nextAttemptAt: new Date('2026-12-26T10:00:00.000Z')
     })
     const staleWorker = createNotificationOutboxWorker({
@@ -217,8 +217,9 @@ test('MongoDB atomic claims prevent two workers from delivering the same pending
 
     const first = workerA.processOne()
     const second = workerB.processOne()
-    const results = await Promise.all([first, second])
+    await new Promise(resolve => setTimeout(resolve, 50))
     releaseDelivery()
+    const results = await Promise.all([first, second])
 
     assert.deepEqual(results.sort(), [false, true])
     assert.equal(deliveries, 1)
