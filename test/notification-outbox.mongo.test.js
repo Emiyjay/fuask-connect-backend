@@ -107,8 +107,8 @@ test('MongoDB persists, fans out and deduplicates an academic outbox event', {
   } finally {
     await Promise.all([
       User.deleteMany({ email: /@notification-test\.invalid$/ }),
-      Notification.deleteMany({}),
-      NotificationOutbox.deleteMany({})
+      Notification.deleteMany({ eventKey }),
+      NotificationOutbox.deleteMany({ eventKey })
     ])
     await mongoose.disconnect()
   }
