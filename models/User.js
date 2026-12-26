@@ -38,6 +38,7 @@ const userSchema = new mongoose.Schema({
   },
   enrollmentYear: { type: Number, default: null },
   programDuration: { type: Number, default: null },
+  admissionType: { type: String, enum: ['UTME', 'DIRECT_ENTRY', 'TRANSFER'], default: 'UTME' },
   accountStatus: {
     type: String,
     enum: ['active', 'withdrawn', 'expelled', 'suspended'],
