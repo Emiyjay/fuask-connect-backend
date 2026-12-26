@@ -11,10 +11,13 @@ function makeHarness({ job, deliverJob = async () => {}, clock = () => new Date(
   const updates = []
   const claims = []
   const errors = []
+  let claimed = false
   const Outbox = {
     async findOneAndUpdate(filter, update, options) {
       claims.push({ filter, update, options })
-      return job || null
+      if (!job || claimed) return null
+      claimed = true
+      return job
     },
     async updateOne(filter, update) {
       updates.push({ filter, update })
