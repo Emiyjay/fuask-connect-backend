@@ -268,7 +268,7 @@ test('MongoDB announcement fan-out targets the intended audience and is idempote
   try {
     await Promise.all([User.syncIndexes(), Notification.syncIndexes()])
     await Promise.all([
-      User.deleteMany({ email: /@announcement-test\\.invalid$/ }),
+      User.deleteMany({ email: /@announcement-test\.invalid$/ }),
       Notification.deleteMany({ eventKey })
     ])
 
@@ -334,7 +334,7 @@ test('MongoDB announcement fan-out targets the intended audience and is idempote
     assert.equal(notifications[0].actionPath, '/announcements')
   } finally {
     await Promise.all([
-      User.deleteMany({ email: /@announcement-test\\.invalid$/ }),
+      User.deleteMany({ email: /@announcement-test\.invalid$/ }),
       Notification.deleteMany({ eventKey })
     ])
     await mongoose.disconnect()
