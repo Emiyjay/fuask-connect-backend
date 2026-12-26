@@ -87,3 +87,16 @@ test('level announcement targeting rejects malformed and unsupported levels', ()
     /Unsupported announcement level/
   )
 })
+
+test('academic notification helper accepts a distinct version for deletion events', async () => {
+  let queued
+  await enqueueAcademicNotification({
+    source: new TimetableRecord(),
+    category: 'timetable',
+    title: 'Timetable change',
+    body: 'CSC201 removed',
+    eventVersion: 'deleted:2026-12-26T11:00:00.000Z',
+    enqueue: async event => { queued = event }
+  })
+  assert.equal(queued.eventKey, 'Timetable:507f1f77bcf86cd799439011:deleted:2026-12-26T11:00:00.000Z')
+})
