@@ -5,6 +5,7 @@ const Announcement = require('../models/Announcement')
 const { recordAudit } = require('../utils/audit')
 const { protect } = require('../middleware/auth')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
+const { getEnrollmentYearForLevel } = require('../utils/academicSession')
 const mongoose = require('mongoose')
 const { enqueueNotification } = require('../utils/notificationOutbox')
 
@@ -136,6 +137,9 @@ router.post('/', protect, canPublish, async (req, res) => {
 
     if (audience === 'level' && !String(level || '').trim()) {
       return res.status(400).json({ success: false, error: 'level is required for level announcements' })
+    }
+    if (audience === 'level' && !getEnrollmentYearForLevel(String(level).trim())) {
+      return res.status(400).json({ success: false, error: 'Unsupported academic level' })
     }
 
     const parsedExpiry = expiresAt ? new Date(expiresAt) : null
