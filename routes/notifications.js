@@ -9,7 +9,7 @@ router.use(protect)
 
 function parseLimit(value) {
   if (value === undefined) return 20
-  if (typeof value !== 'string' || !/^\\d+$/.test(value)) return 20
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return 20
   const parsed = Number(value)
   if (!Number.isSafeInteger(parsed) || parsed < 1) return 20
   return Math.min(parsed, 50)
