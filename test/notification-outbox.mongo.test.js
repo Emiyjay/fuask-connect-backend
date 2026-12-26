@@ -8,6 +8,7 @@ const NotificationOutbox = require('../models/NotificationOutbox')
 const { enqueueNotification } = require('../utils/notificationOutbox')
 const { createNotificationOutboxWorker } = require('../utils/notificationOutboxWorker')
 const { createLevelNotifications } = require('../utils/academicNotifications')
+const { createAnnouncementNotifications } = require('../utils/announcementNotifications')
 const { getEnrollmentYearForLevel } = require('../utils/academicSession')
 
 const uri = process.env.MONGODB_TEST_URI
@@ -252,6 +253,90 @@ test('MongoDB atomic claims prevent two workers from delivering the same pending
     assert.equal(completed.attempts, 1)
   } finally {
     await NotificationOutbox.deleteOne({ eventKey })
+    await mongoose.disconnect()
+  }
+})
+
+
+test('MongoDB announcement fan-out targets the intended audience and is idempotent', {
+  skip: !uri && 'MONGODB_TEST_URI is not configured'
+}, async () => {
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 })
+  const announcementId = new mongoose.Types.ObjectId()
+  const createdAt = new Date()
+  const eventKey = ['Announcement', announcementId.toString(), createdAt.toISOString()].join(':')
+  try {
+    await Promise.all([User.syncIndexes(), Notification.syncIndexes()])
+    await Promise.all([
+      User.deleteMany({ email: /@announcement-test\\.invalid$/ }),
+      Notification.deleteMany({ eventKey })
+    ])
+
+    const students = await User.create([
+      {
+        matricNumber: 'FUAS/TEST/CYB/26/0101',
+        email: 'department-member@announcement-test.invalid',
+        passwordHash: 'not-a-real-password-hash',
+        displayName: 'Department Member',
+        department: 'Cyber Security',
+        faculty: 'Faculty of Computing',
+        facultyCode: 'CPC',
+        deptCode: 'CYB',
+        enrollmentYear: getEnrollmentYearForLevel('200L'),
+        role: 'student',
+        accountStatus: 'active'
+      },
+      {
+        matricNumber: 'FUAS/TEST/IT/26/0102',
+        email: 'other-department@announcement-test.invalid',
+        passwordHash: 'not-a-real-password-hash',
+        displayName: 'Other Department',
+        department: 'Information Technology',
+        faculty: 'Faculty of Computing',
+        facultyCode: 'CPC',
+        deptCode: 'IT',
+        enrollmentYear: getEnrollmentYearForLevel('200L'),
+        role: 'student',
+        accountStatus: 'active'
+      },
+      {
+        matricNumber: 'FUAS/TEST/CYB/26/0103',
+        email: 'suspended@announcement-test.invalid',
+        passwordHash: 'not-a-real-password-hash',
+        displayName: 'Suspended Student',
+        department: 'Cyber Security',
+        faculty: 'Faculty of Computing',
+        facultyCode: 'CPC',
+        deptCode: 'CYB',
+        enrollmentYear: getEnrollmentYearForLevel('200L'),
+        role: 'student',
+        accountStatus: 'suspended'
+      }
+    ])
+
+    const announcement = {
+      _id: announcementId,
+      createdAt,
+      audience: 'department',
+      deptCode: 'CYB',
+      title: 'Department notice',
+      body: 'A verified department announcement.',
+      expiresAt: null
+    }
+
+    assert.equal(await createAnnouncementNotifications(announcement), 1)
+    assert.equal(await createAnnouncementNotifications(announcement), 0)
+
+    const notifications = await Notification.find({ eventKey }).lean()
+    assert.equal(notifications.length, 1)
+    assert.equal(notifications[0].recipient.toString(), students[0]._id.toString())
+    assert.equal(notifications[0].category, 'announcement')
+    assert.equal(notifications[0].actionPath, '/announcements')
+  } finally {
+    await Promise.all([
+      User.deleteMany({ email: /@announcement-test\\.invalid$/ }),
+      Notification.deleteMany({ eventKey })
+    ])
     await mongoose.disconnect()
   }
 })
