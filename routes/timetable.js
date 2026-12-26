@@ -235,7 +235,7 @@ router.post('/exams', protect, isOwnDeptHOD, async (req, res) => {
   }
 })
 
-router.delete('/exams/:id', protect, async (req, res) => {
+router.delete('/exams/:id', protect, isOwnDeptHOD, async (req, res) => {
   let notificationStatus = 'queued'
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
