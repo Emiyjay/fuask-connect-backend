@@ -25,5 +25,8 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Check k6 script syntax
+        run: node --input-type=module --check < load-tests/k6-read-baseline.js
+
       - name: Run tests
         run: npm test
