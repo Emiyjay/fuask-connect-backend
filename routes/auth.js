@@ -64,7 +64,7 @@ function generateToken(user) {
 
 router.post('/register/student', registrationLimiter, async (req, res) => {
   try {
-    const { matricNumber, serialNumber, enrollmentYear, facultyCode, deptCode, email, password, displayName } = req.body
+    const { matricNumber, serialNumber, enrollmentYear, facultyCode, deptCode, admissionType, email, password, displayName } = req.body
 
     if (
       typeof email !== 'string' || !email.trim() ||
@@ -87,7 +87,7 @@ router.post('/register/student', registrationLimiter, async (req, res) => {
     // New clients submit components; legacy clients may submit a full matric number.
     const usesGeneratedNumber = serialNumber !== undefined || enrollmentYear !== undefined || facultyCode !== undefined || deptCode !== undefined
     const matricResult = usesGeneratedNumber
-      ? buildMatricNumber({ serialNumber, enrollmentYear, facultyCode, deptCode })
+      ? buildMatricNumber({ serialNumber, enrollmentYear, facultyCode, deptCode, admissionType })
       : validateMatric(matricNumber)
     if (!matricResult.valid) {
       return res.status(400).json({ success: false, error: matricResult.error })
@@ -142,6 +142,7 @@ router.post('/register/student', registrationLimiter, async (req, res) => {
       deptCode: matricResult.deptCode,
       enrollmentYear: matricResult.enrollmentYear,
       programDuration: matricResult.programDuration,
+      admissionType: matricResult.admissionType || 'UTME',
       role: 'student'
     })
 
