@@ -13,6 +13,12 @@ function makeHarness({ job, deliverJob = async () => {}, clock = () => new Date(
   const errors = []
   let claimed = false
   const Outbox = {
+    // The production worker first expires stale jobs that have exhausted
+    // their retry budget. The unit fake must model that query operation.
+    async updateMany(filter, update) {
+      updates.push({ filter, update, operation: 'updateMany' })
+      return { modifiedCount: 0 }
+    },
     async findOneAndUpdate(filter, update, options) {
       claims.push({ filter, update, options })
       if (!job || claimed) return null
@@ -20,7 +26,7 @@ function makeHarness({ job, deliverJob = async () => {}, clock = () => new Date(
       return job
     },
     async updateOne(filter, update) {
-      updates.push({ filter, update })
+      updates.push({ filter, update, operation: 'updateOne' })
       return { modifiedCount: 1 }
     }
   }
@@ -54,10 +60,11 @@ test('worker completes a successfully delivered job', async () => {
 
   assert.equal(await harness.worker.processOne(), true)
   assert.equal(delivered, true)
-  assert.equal(harness.updates.length, 1)
-  assert.equal(harness.updates[0].update.$set.status, 'completed')
-  assert.equal(harness.updates[0].update.$set.lockedAt, null)
-  assert.equal(harness.updates[0].update.$set.lastError, null)
+  const completion = harness.updates.find(item => item.operation === 'updateOne')
+  assert.ok(completion)
+  assert.equal(completion.update.$set.status, 'completed')
+  assert.equal(completion.update.$set.lockedAt, null)
+  assert.equal(completion.update.$set.lastError, null)
 })
 
 test('worker schedules a failed delivery for retry with bounded backoff', async () => {
@@ -68,9 +75,10 @@ test('worker schedules a failed delivery for retry with bounded backoff', async 
   })
 
   assert.equal(await harness.worker.processOne(), true)
-  assert.equal(harness.updates[0].update.$set.status, 'pending')
-  assert.equal(harness.updates[0].update.$set.nextAttemptAt.toISOString(), '2026-12-26T12:00:10.000Z')
-  assert.equal(harness.updates[0].update.$set.lastError, 'temporary provider failure')
+  const retry = harness.updates.find(item => item.operation === 'updateOne')
+  assert.equal(retry.update.$set.status, 'pending')
+  assert.equal(retry.update.$set.nextAttemptAt.toISOString(), '2026-12-26T12:00:10.000Z')
+  assert.equal(retry.update.$set.lastError, 'temporary provider failure')
   assert.equal(harness.errors.length, 1)
 })
 
@@ -82,13 +90,15 @@ test('worker marks a job failed after its final permitted attempt', async () => 
   })
 
   await harness.worker.processOne()
-  assert.equal(harness.updates[0].update.$set.status, 'failed')
+  const failure = harness.updates.find(item => item.operation === 'updateOne')
+  assert.equal(failure.update.$set.status, 'failed')
 })
 
 test('worker does not update the outbox when no eligible job exists', async () => {
   const harness = makeHarness()
   assert.equal(await harness.worker.processOne(), false)
-  assert.equal(harness.updates.length, 0)
+  assert.equal(harness.updates.filter(item => item.operation === 'updateOne').length, 0)
+  assert.equal(harness.updates.filter(item => item.operation === 'updateMany').length, 1)
 })
 
 test('worker claim includes pending jobs and stale processing locks', async () => {
@@ -97,9 +107,9 @@ test('worker claim includes pending jobs and stale processing locks', async () =
   await harness.worker.processOne()
 
   const claim = harness.claims[0]
-  assert.equal(claim.filter.$or.length, 2)
-  assert.equal(claim.filter.$or[0].status, 'pending')
-  assert.equal(claim.filter.$or[1].status, 'processing')
+  assert.equal(claim.filter.$and[0].$or.length, 2)
+  assert.equal(claim.filter.$and[0].$or[0].status, 'pending')
+  assert.equal(claim.filter.$and[0].$or[1].status, 'processing')
   assert.equal(claim.update.$inc.attempts, 1)
   assert.equal(claim.options.new, true)
 })
@@ -114,6 +124,7 @@ test('worker tick prevents overlapping poll cycles', async () => {
 
   const first = harness.worker.tick()
   await new Promise(resolve => setImmediate(resolve))
+  assert.equal(typeof releaseDelivery, 'function')
   const second = harness.worker.tick()
   releaseDelivery()
   await Promise.all([first, second])
