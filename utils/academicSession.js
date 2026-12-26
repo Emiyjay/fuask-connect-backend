@@ -1,4 +1,5 @@
 const SESSION_START_MONTH = 9
+const SUPPORTED_LEVELS = new Set(['100L', '200L', '300L', '400L', '500L', '600L'])
 
 function getCurrentSessionYear() {
   const now = new Date()
@@ -15,7 +16,8 @@ function getCurrentLevel(enrollmentYear) {
   const yearsElapsed = sessionYear - enrollmentYear
   if (yearsElapsed < 0) return null
   const level = 100 + (yearsElapsed * 100)
-  return `${level}L`
+  const label = `${level}L`
+  return SUPPORTED_LEVELS.has(label) ? label : null
 }
 
 function getSessionLabel() {
@@ -23,14 +25,18 @@ function getSessionLabel() {
   return `${startYear}/${startYear + 1}`
 }
 
-// reverse of getCurrentLevel — needed because 'level' is virtual, not stored,
-// so we can't query the database for it directly
+// Reverse of getCurrentLevel — reject malformed or unsupported level labels.
 function getEnrollmentYearForLevel(levelLabel) {
-  const levelNumber = parseInt(levelLabel, 10)
-  if (isNaN(levelNumber)) return null
+  if (typeof levelLabel !== 'string' || !SUPPORTED_LEVELS.has(levelLabel)) return null
+  const levelNumber = Number(levelLabel.slice(0, -1))
   const yearsElapsed = (levelNumber - 100) / 100
-  const sessionYear = getCurrentSessionYear()
-  return sessionYear - yearsElapsed
+  return getCurrentSessionYear() - yearsElapsed
 }
 
-module.exports = { getCurrentLevel, getCurrentSessionYear, getSessionLabel, getEnrollmentYearForLevel }
+module.exports = {
+  getCurrentLevel,
+  getCurrentSessionYear,
+  getSessionLabel,
+  getEnrollmentYearForLevel,
+  SUPPORTED_LEVELS
+}
