@@ -1,6 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { enqueueAcademicNotification } = require('../utils/academicNotificationEvents')
+const { getAnnouncementRecipientFilter } = require('../utils/announcementNotifications')
 
 class TimetableRecord {
   static modelName = 'Timetable'
@@ -70,4 +71,19 @@ test('academic notification helper rejects incomplete source records without que
     /source is incomplete/
   )
   assert.equal(called, false)
+})
+
+test('level announcement targeting maps supported levels to an enrollment year', () => {
+  const filter = getAnnouncementRecipientFilter({ audience: 'level', deptCode: 'CSE', level: '200L' })
+  assert.equal(filter.deptCode, 'CSE')
+  assert.equal(filter.enrollmentYear, 2025)
+  assert.equal(filter.role, 'student')
+  assert.equal(filter.accountStatus, 'active')
+})
+
+test('level announcement targeting rejects malformed and unsupported levels', () => {
+  assert.throws(
+    () => getAnnouncementRecipientFilter({ audience: 'level', deptCode: 'CSE', level: '200Ljunk' }),
+    /Unsupported announcement level/
+  )
 })
