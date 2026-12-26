@@ -1,13 +1,13 @@
 const { enqueueNotification } = require('./notificationOutbox')
 
-async function enqueueAcademicNotification({ source, category, title, body, eventVersion: suppliedVersion, enqueue = enqueueNotification }) {
+async function enqueueAcademicNotification({ source, category, title, body, eventVersion: suppliedVersion, priority = 'important', actionPath = '/timetable', enqueue = enqueueNotification }) {
   if (!source?._id || !source.deptCode || !source.level || !source.createdAt) {
     throw new Error('Academic notification source is incomplete')
   }
 
   const eventVersion = suppliedVersion || (source.updatedAt || source.createdAt).toISOString()
   const sourceType = source.constructor?.modelName || source.sourceType
-  if (!['Timetable', 'ExamSchedule'].includes(sourceType)) {
+  if (!['Timetable', 'ExamSchedule', 'TimetableDocument'].includes(sourceType)) {
     throw new Error('Unsupported academic notification source')
   }
 
@@ -25,8 +25,8 @@ async function enqueueAcademicNotification({ source, category, title, body, even
       sourceType,
       sourceId,
       eventVersion,
-      priority: 'important',
-      actionPath: '/timetable'
+      priority,
+      actionPath
     }
   })
   return eventKey
