@@ -118,3 +118,5 @@ router.patch('/:id/read', async (req, res) => {
 })
 
 module.exports = router
+module.exports.parseCursor = parseCursor
+module.exports.parseLimit = parseLimit
