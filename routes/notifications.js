@@ -8,8 +8,10 @@ const { protect } = require('../middleware/auth')
 router.use(protect)
 
 function parseLimit(value) {
-  const parsed = Number.parseInt(value, 10)
-  if (!Number.isInteger(parsed) || parsed < 1) return 20
+  if (value === undefined) return 20
+  if (typeof value !== 'string' || !/^\\d+$/.test(value)) return 20
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed) || parsed < 1) return 20
   return Math.min(parsed, 50)
 }
 
@@ -27,7 +29,7 @@ function parseCursor(before, beforeId) {
     filter: {
       $or: [
         { createdAt: { $lt: createdAt } },
-        { createdAt, _id: { $lt: new mongoose.Types.ObjectId(beforeId) } }
+        { createdAt, _id: { $lt: beforeId } }
       ]
     }
   }
