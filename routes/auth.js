@@ -523,10 +523,10 @@ router.post('/forgot-password', forgotPasswordLimiter, async (req, res) => {
       await issuePasswordResetOTP(user)
     }
 
-    res.status(200).json({ success: true, message: 'If that email is registered, a reset code has been sent.' })
+    res.status(200).json({ success: true, message: 'If that email is registered, a reset code may be sent. If it does not arrive, check your spam folder or try again later.' })
   } catch (error) {
     console.error('Forgot password request failed:', error.message || error)
-    res.status(500).json({ success: false, error: 'Failed to process request' })
+    res.status(200).json({ success: true, message: 'If that email is registered, a reset code may be sent. If it does not arrive, check your spam folder or try again later.' })
   }
 })
 
