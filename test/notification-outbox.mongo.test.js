@@ -287,6 +287,19 @@ test('MongoDB announcement fan-out targets the intended audience and is idempote
         accountStatus: 'active'
       },
       {
+        matricNumber: 'FUAS/TEST/CYB/26/0104',
+        email: 'second-department-member@announcement-test.invalid',
+        passwordHash: 'not-a-real-password-hash',
+        displayName: 'Second Department Member',
+        department: 'Cyber Security',
+        faculty: 'Faculty of Computing',
+        facultyCode: 'CPC',
+        deptCode: 'CYB',
+        enrollmentYear: getEnrollmentYearForLevel('200L'),
+        role: 'student',
+        accountStatus: 'active'
+      },
+      {
         matricNumber: 'FUAS/TEST/IT/26/0102',
         email: 'other-department@announcement-test.invalid',
         passwordHash: 'not-a-real-password-hash',
@@ -324,14 +337,31 @@ test('MongoDB announcement fan-out targets the intended audience and is idempote
       expiresAt: null
     }
 
+    // Simulate a previous partial delivery: one target already has this event.
+    // The next fan-out must tolerate that duplicate while inserting the missing recipient.
+    await Notification.create({
+      recipient: students[0]._id,
+      category: 'announcement',
+      priority: 'important',
+      title: announcement.title,
+      body: announcement.body,
+      actionPath: '/announcements',
+      sourceType: 'Announcement',
+      sourceId: announcementId,
+      eventKey
+    })
+
     assert.equal(await createAnnouncementNotifications(announcement), 1)
     assert.equal(await createAnnouncementNotifications(announcement), 0)
 
     const notifications = await Notification.find({ eventKey }).lean()
-    assert.equal(notifications.length, 1)
-    assert.equal(notifications[0].recipient.toString(), students[0]._id.toString())
-    assert.equal(notifications[0].category, 'announcement')
-    assert.equal(notifications[0].actionPath, '/announcements')
+    assert.equal(notifications.length, 2)
+    assert.deepEqual(
+      notifications.map(item => item.recipient.toString()).sort(),
+      [students[0]._id.toString(), students[1]._id.toString()].sort()
+    )
+    assert.ok(notifications.every(item => item.category === 'announcement'))
+    assert.ok(notifications.every(item => item.actionPath === '/announcements'))
   } finally {
     await Promise.all([
       User.deleteMany({ email: /@announcement-test\.invalid$/ }),
