@@ -29,11 +29,33 @@ function createNotificationOutboxWorker({
   async function processOne() {
     const now = clock()
     const staleLock = new Date(now.getTime() - LOCK_TIMEOUT_MS)
+    // A worker may crash on its final permitted attempt. Do not revive that
+    // event indefinitely when its processing lease expires.
+    await Outbox.updateMany(
+      {
+        status: 'processing',
+        lockedAt: { $lte: staleLock },
+        $expr: { $gte: [{ $ifNull: ['$attempts', 0] }, { $ifNull: ['$maxAttempts', 8] }] }
+      },
+      {
+        $set: {
+          status: 'failed',
+          lockedAt: null,
+          lastError: 'Worker lock expired after maximum delivery attempts'
+        }
+      }
+    )
+
     const job = await Outbox.findOneAndUpdate(
       {
-        $or: [
-          { status: 'pending', nextAttemptAt: { $lte: now } },
-          { status: 'processing', lockedAt: { $lte: staleLock } }
+        $and: [
+          {
+            $or: [
+              { status: 'pending', nextAttemptAt: { $lte: now } },
+              { status: 'processing', lockedAt: { $lte: staleLock } }
+            ]
+          },
+          { $expr: { $lt: [{ $ifNull: ['$attempts', 0] }, { $ifNull: ['$maxAttempts', 8] }] } }
         ]
       },
       {
