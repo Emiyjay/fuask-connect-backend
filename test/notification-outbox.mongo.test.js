@@ -121,6 +121,7 @@ test('MongoDB worker retries failed delivery and recovers stale processing locks
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 })
   const retryKey = 'integration-retry:' + new mongoose.Types.ObjectId().toString()
   const staleKey = 'integration-stale:' + new mongoose.Types.ObjectId().toString()
+  const exhaustedStaleKey = 'integration-stale-exhausted:' + new mongoose.Types.ObjectId().toString()
   const fixedNow = new Date()
   const clock = () => new Date(fixedNow)
   try {
@@ -181,8 +182,31 @@ test('MongoDB worker retries failed delivery and recovers stale processing locks
     assert.equal(recovered.status, 'completed')
     assert.equal(recovered.attempts, 2)
     assert.equal(recovered.lockedAt, null)
+
+    await NotificationOutbox.create({
+      eventKey: exhaustedStaleKey,
+      type: 'academic',
+      payload: { test: true },
+      status: 'processing',
+      attempts: 3,
+      maxAttempts: 3,
+      lockedAt: new Date(fixedNow.getTime() - 3 * 60_000),
+      nextAttemptAt: new Date(fixedNow.getTime() - 3 * 60_000)
+    })
+    let exhaustedDeliveries = 0
+    const exhaustedWorker = createNotificationOutboxWorker({
+      clock,
+      deliverJob: async () => { exhaustedDeliveries += 1 },
+      logger: { error: () => {} }
+    })
+    assert.equal(await exhaustedWorker.processOne(), false)
+    const exhausted = await NotificationOutbox.findOne({ eventKey: exhaustedStaleKey }).lean()
+    assert.equal(exhausted.status, 'failed')
+    assert.equal(exhausted.attempts, 3)
+    assert.equal(exhausted.lockedAt, null)
+    assert.equal(exhaustedDeliveries, 0)
   } finally {
-    await NotificationOutbox.deleteMany({ eventKey: { $in: [retryKey, staleKey] } })
+    await NotificationOutbox.deleteMany({ eventKey: { $in: [retryKey, staleKey, exhaustedStaleKey] } })
     await mongoose.disconnect()
   }
 })
