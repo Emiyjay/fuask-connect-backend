@@ -245,7 +245,7 @@ router.post('/exams', protect, isOwnDeptHOD, async (req, res) => {
     })
 
     try {
-      await enqueueAcademicNotification({ source: exam, category: 'examination', title: 'New exam scheduled', body: `${courseCode} exam on ${new Date(examDate).toDateString()}` })
+      await enqueueAcademicNotification({ source: exam, category: 'exam', title: 'New exam scheduled', body: `${courseCode} exam on ${new Date(examDate).toDateString()}` })
     } catch (notificationError) {
       notificationStatus = 'not_queued'
       console.error('Exam schedule created but inbox event enqueue failed:', notificationError.message)
