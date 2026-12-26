@@ -13,6 +13,26 @@ function parseLimit(value) {
   return Math.min(parsed, 50)
 }
 
+function parseCursor(before, beforeId) {
+  if (!before && !beforeId) return { valid: true, filter: null }
+  if (!before || !beforeId || !mongoose.isValidObjectId(beforeId)) {
+    return { valid: false }
+  }
+  const createdAt = new Date(before)
+  if (Number.isNaN(createdAt.getTime()) || createdAt.toISOString() !== before) {
+    return { valid: false }
+  }
+  return {
+    valid: true,
+    filter: {
+      $or: [
+        { createdAt: { $lt: createdAt } },
+        { createdAt, _id: { $lt: new mongoose.Types.ObjectId(beforeId) } }
+      ]
+    }
+  }
+}
+
 // Return only notifications belonging to the authenticated user.
 router.get('/', async (req, res) => {
   try {
@@ -20,13 +40,11 @@ router.get('/', async (req, res) => {
     const filter = { recipient: req.user._id }
     if (req.query.unread === 'true') filter.readAt = null
 
-    if (req.query.before) {
-      const before = new Date(req.query.before)
-      if (Number.isNaN(before.getTime())) {
-        return res.status(400).json({ success: false, error: 'Invalid before cursor' })
-      }
-      filter.createdAt = { $lt: before }
+    const cursor = parseCursor(req.query.before, req.query.beforeId)
+    if (!cursor.valid) {
+      return res.status(400).json({ success: false, error: 'Invalid notification cursor' })
     }
+    if (cursor.filter) filter.$and = [cursor.filter]
 
     const notifications = await Notification.find(filter)
       .select('category priority title body actionPath sourceType sourceId readAt createdAt')
@@ -36,13 +54,15 @@ router.get('/', async (req, res) => {
 
     const hasMore = notifications.length > limit
     const data = hasMore ? notifications.slice(0, limit) : notifications
+    const lastItem = data[data.length - 1]
     res.json({
       success: true,
       data,
       pagination: {
         limit,
         hasMore,
-        nextBefore: hasMore ? data[data.length - 1].createdAt : null
+        nextBefore: hasMore ? lastItem.createdAt.toISOString() : null,
+        nextBeforeId: hasMore ? String(lastItem._id) : null
       }
     })
   } catch (error) {
