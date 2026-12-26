@@ -16,6 +16,9 @@ test('MongoDB persists, fans out and deduplicates an academic outbox event', {
   skip: !uri && 'MONGODB_TEST_URI is not configured'
 }, async () => {
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 })
+  const sourceId = new mongoose.Types.ObjectId()
+  const eventVersion = '2026-12-26T12:00:00.000Z'
+  const eventKey = ['Timetable', sourceId.toString(), eventVersion].join(':')
   try {
     await Promise.all([
       User.syncIndexes(),
@@ -24,8 +27,8 @@ test('MongoDB persists, fans out and deduplicates an academic outbox event', {
     ])
     await Promise.all([
       User.deleteMany({ email: /@notification-test\.invalid$/ }),
-      Notification.deleteMany({}),
-      NotificationOutbox.deleteMany({})
+      Notification.deleteMany({ eventKey }),
+      NotificationOutbox.deleteMany({ eventKey })
     ])
 
     const enrollmentYear = getEnrollmentYearForLevel('200L')
@@ -73,8 +76,6 @@ test('MongoDB persists, fans out and deduplicates an academic outbox event', {
       }
     ])
 
-    const sourceId = new mongoose.Types.ObjectId()
-    const eventVersion = '2026-12-26T12:00:00.000Z'
     const payload = {
       deptCode: 'CYB',
       level: '200L',
@@ -85,8 +86,6 @@ test('MongoDB persists, fans out and deduplicates an academic outbox event', {
       sourceId,
       eventVersion
     }
-    const eventKey = ['Timetable', sourceId.toString(), eventVersion].join(':')
-
     await enqueueNotification({ eventKey, type: 'academic', payload })
     await enqueueNotification({ eventKey, type: 'academic', payload })
     assert.equal(await NotificationOutbox.countDocuments({ eventKey }), 1)
