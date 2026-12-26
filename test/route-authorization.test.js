@@ -163,7 +163,7 @@ test('route authorization boundaries reject cross-scope and unauthorized request
       venue: 'Lab'
     }
   )
-  assert.equal(timetableHodBadFaculty.status, 400)
+  assert.equal(timetableHodBadFaculty.status, 403)
 
   const timetableInvalidId = await requestRoute(
     '../routes/timetable',
