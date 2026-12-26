@@ -42,7 +42,7 @@ function normalizeAdmissionType(value) {
 }
 
 function validateYearCode(yearCode) {
-  if (!/^\\d{2}$/.test(yearCode)) return false
+  if (!/^\d{2}$/.test(yearCode)) return false
   const year = 2000 + Number(yearCode)
   return year >= 2025 && year <= new Date().getFullYear()
 }
@@ -79,7 +79,7 @@ function validateMatric(matricNumber) {
   }
 
   const serial = parts[isDirectEntry ? 5 : 4]
-  if (!/^\\d{4}$/.test(serial) || Number(serial) === 0) {
+  if (!/^\d{4}$/.test(serial) || Number(serial) === 0) {
     return { valid: false, error: 'Invalid serial number' }
   }
 
