@@ -113,3 +113,120 @@ test('MongoDB persists, fans out and deduplicates an academic outbox event', {
     await mongoose.disconnect()
   }
 })
+
+
+test('MongoDB worker retries failed delivery and recovers stale processing locks', {
+  skip: !uri && 'MONGODB_TEST_URI is not configured'
+}, async () => {
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 })
+  const retryKey = 'integration-retry:' + new mongoose.Types.ObjectId().toString()
+  const staleKey = 'integration-stale:' + new mongoose.Types.ObjectId().toString()
+  const fixedNow = new Date('2026-12-26T12:00:00.000Z')
+  const clock = () => new Date(fixedNow)
+  try {
+    await NotificationOutbox.syncIndexes()
+    await NotificationOutbox.create({
+      eventKey: retryKey,
+      type: 'academic',
+      payload: { test: true },
+      status: 'pending',
+      attempts: 0,
+      maxAttempts: 3,
+      nextAttemptAt: new Date('2026-12-26T11:00:00.000Z')
+    })
+
+    let attempts = 0
+    const retryWorker = createNotificationOutboxWorker({
+      clock,
+      deliverJob: async () => {
+        attempts += 1
+        if (attempts === 1) throw new Error('temporary integration failure')
+      },
+      logger: { error: () => {} }
+    })
+
+    assert.equal(await retryWorker.processOne(), true)
+    let retryJob = await NotificationOutbox.findOne({ eventKey: retryKey }).lean()
+    assert.equal(retryJob.status, 'pending')
+    assert.equal(retryJob.attempts, 1)
+    assert.equal(retryJob.lastError, 'temporary integration failure')
+    assert.equal(retryJob.nextAttemptAt.toISOString(), '2026-12-26T12:00:05.000Z')
+
+    await NotificationOutbox.updateOne(
+      { eventKey: retryKey },
+      { $set: { nextAttemptAt: new Date('2026-12-26T11:00:00.000Z') } }
+    )
+    assert.equal(await retryWorker.processOne(), true)
+    retryJob = await NotificationOutbox.findOne({ eventKey: retryKey }).lean()
+    assert.equal(retryJob.status, 'completed')
+    assert.equal(retryJob.attempts, 2)
+
+    await NotificationOutbox.create({
+      eventKey: staleKey,
+      type: 'academic',
+      payload: { test: true },
+      status: 'processing',
+      attempts: 1,
+      maxAttempts: 3,
+      lockedAt: new Date('2026-12-26T10:00:00.000Z'),
+      nextAttemptAt: new Date('2026-12-26T10:00:00.000Z')
+    })
+    const staleWorker = createNotificationOutboxWorker({
+      clock,
+      deliverJob: async () => {},
+      logger: { error: () => {} }
+    })
+    assert.equal(await staleWorker.processOne(), true)
+    const recovered = await NotificationOutbox.findOne({ eventKey: staleKey }).lean()
+    assert.equal(recovered.status, 'completed')
+    assert.equal(recovered.attempts, 2)
+    assert.equal(recovered.lockedAt, null)
+  } finally {
+    await NotificationOutbox.deleteMany({ eventKey: { $in: [retryKey, staleKey] } })
+    await mongoose.disconnect()
+  }
+})
+
+test('MongoDB atomic claims prevent two workers from delivering the same pending event concurrently', {
+  skip: !uri && 'MONGODB_TEST_URI is not configured'
+}, async () => {
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 })
+  const eventKey = 'integration-concurrency:' + new mongoose.Types.ObjectId().toString()
+  try {
+    await NotificationOutbox.syncIndexes()
+    await NotificationOutbox.create({
+      eventKey,
+      type: 'academic',
+      payload: { test: true },
+      status: 'pending',
+      attempts: 0,
+      maxAttempts: 3,
+      nextAttemptAt: new Date('2026-12-26T11:00:00.000Z')
+    })
+
+    let deliveries = 0
+    let releaseDelivery
+    const deliveryGate = new Promise(resolve => { releaseDelivery = resolve })
+    const deliverJob = async () => {
+      deliveries += 1
+      await deliveryGate
+    }
+    const logger = { error: () => {} }
+    const workerA = createNotificationOutboxWorker({ deliverJob, logger })
+    const workerB = createNotificationOutboxWorker({ deliverJob, logger })
+
+    const first = workerA.processOne()
+    const second = workerB.processOne()
+    const results = await Promise.all([first, second])
+    releaseDelivery()
+
+    assert.deepEqual(results.sort(), [false, true])
+    assert.equal(deliveries, 1)
+    const completed = await NotificationOutbox.findOne({ eventKey }).lean()
+    assert.equal(completed.status, 'completed')
+    assert.equal(completed.attempts, 1)
+  } finally {
+    await NotificationOutbox.deleteOne({ eventKey })
+    await mongoose.disconnect()
+  }
+})
