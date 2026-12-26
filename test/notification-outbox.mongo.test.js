@@ -154,7 +154,7 @@ test('MongoDB worker retries failed delivery and recovers stale processing locks
 
     await NotificationOutbox.updateOne(
       { eventKey: retryKey },
-      { $set: { nextAttemptAt: new Date('2026-12-26T11:00:00.000Z') } }
+      { $set: { nextAttemptAt: new Date(fixedNow.getTime() - 60_000) } }
     )
     assert.equal(await retryWorker.processOne(), true)
     retryJob = await NotificationOutbox.findOne({ eventKey: retryKey }).lean()
@@ -169,7 +169,7 @@ test('MongoDB worker retries failed delivery and recovers stale processing locks
       attempts: 1,
       maxAttempts: 3,
       lockedAt: new Date(fixedNow.getTime() - 3 * 60_000),
-      nextAttemptAt: new Date('2026-12-26T10:00:00.000Z')
+      nextAttemptAt: new Date(fixedNow.getTime() - 3 * 60_000)
     })
     const staleWorker = createNotificationOutboxWorker({
       clock,
