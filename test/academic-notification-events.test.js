@@ -48,13 +48,13 @@ test('academic notification helper supports exam records as a distinct source ty
   let queued
   await enqueueAcademicNotification({
     source: new ExamRecord(),
-    category: 'examination',
+    category: 'exam',
     title: 'Exam scheduled',
     body: 'CSC201 exam',
     enqueue: async event => { queued = event }
   })
   assert.equal(queued.payload.sourceType, 'ExamSchedule')
-  assert.equal(queued.payload.category, 'examination')
+  assert.equal(queued.payload.category, 'exam')
 })
 
 test('academic notification helper rejects incomplete source records without queueing', async () => {
