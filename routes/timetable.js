@@ -7,21 +7,16 @@ const TimetableDocument = require('../models/TimetableDocument')
 const { protect } = require('../middleware/auth')
 const { uploadField } = require('../middleware/upload')
 const { enqueueAcademicNotification } = require('../utils/academicNotificationEvents')
-const { getDepartmentByCode } = require('../utils/validateMatric')
-const { buildHodTimetableScope, buildHodTimetableRecord } = require('../utils/timetableScope')
+const { getDepartmentByCode, isValidDepartmentFacultyPair } = require('../utils/validateMatric')
 const mongoose = require('mongoose')
 
 function isOwnDeptHOD(req, res, next) {
-  const scope = buildHodTimetableScope(req.user)
-  if (!scope) {
-    return res.status(403).json({ success: false, error: 'Your HOD account must have a valid department and faculty assignment' })
+  if (req.user.role !== 'hod') {
+    return res.status(403).json({ success: false, error: 'Only an HOD can manage the timetable' })
   }
-  const body = req.body || {}
-  if ((body.deptCode && body.deptCode !== scope.deptCode) ||
-      (body.facultyCode && body.facultyCode !== scope.facultyCode)) {
-    return res.status(403).json({ success: false, error: 'You can only manage your assigned department and faculty' })
+  if (req.body.deptCode && req.body.deptCode !== req.user.deptCode) {
+    return res.status(403).json({ success: false, error: 'You can only manage your own department\'s timetable' })
   }
-  req.timetableScope = scope
   next()
 }
 
@@ -82,17 +77,27 @@ router.get('/department/:deptCode', protect, async (req, res) => {
 router.post('/', protect, isOwnDeptHOD, async (req, res) => {
   let notificationStatus = 'queued'
   try {
-    const { level, courseCode, courseTitle, dayOfWeek, startTime, endTime, venue, lecturerName } = req.body
+    const { deptCode, facultyCode, level, courseCode, courseTitle, dayOfWeek, startTime, endTime, venue, lecturerName } = req.body
 
-    if (!level || !courseCode || !courseTitle || !dayOfWeek || !startTime || !endTime || !venue) {
+    if (!deptCode || !facultyCode || !level || !courseCode || !courseTitle || !dayOfWeek || !startTime || !endTime || !venue) {
       return res.status(400).json({ success: false, error: 'All timetable fields except lecturerName are required' })
     }
 
-    const entry = await Timetable.create(buildHodTimetableRecord(req.user, {
+    const department = getDepartmentByCode(deptCode)
+    if (!department) {
+      return res.status(400).json({ success: false, error: 'Unknown department code' })
+    }
+    if (!isValidDepartmentFacultyPair(department.deptCode, facultyCode)) {
+      return res.status(400).json({ success: false, error: 'Department and faculty code do not match' })
+    }
+
+    const entry = await Timetable.create({
+      deptCode: department.deptCode,
+      facultyCode: department.facultyCode,
       level, courseCode, courseTitle, dayOfWeek, startTime, endTime, venue,
       lecturerName: lecturerName || '',
       createdBy: req.user._id
-    }))
+    })
 
     try { await enqueueAcademicNotification({ source: entry, category: 'timetable', title: 'Timetable updated', body: `${courseCode} added — ${dayOfWeek} ${startTime}, ${venue}` }) }
     catch (notificationError) { notificationStatus = 'not_queued'; console.error('Timetable inbox enqueue failed:', notificationError.message) }
@@ -103,7 +108,7 @@ router.post('/', protect, isOwnDeptHOD, async (req, res) => {
   }
 })
 
-router.delete('/:id', protect, isOwnDeptHOD, async (req, res) => {
+router.delete('/:id', protect, async (req, res) => {
   let notificationStatus = 'queued'
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -128,7 +133,7 @@ router.delete('/:id', protect, isOwnDeptHOD, async (req, res) => {
   }
 })
 
-router.post('/document', protect, isOwnDeptHOD, ...uploadField('file', 'fuask-connect/timetables'), async (req, res) => {
+router.post('/document', protect, ...uploadField('file', 'fuask-connect/timetables'), async (req, res) => {
   try {
     if (req.user.role !== 'hod') {
       return res.status(403).json({ success: false, error: 'Only an HOD can upload the official timetable document' })
@@ -214,17 +219,27 @@ router.get('/exams/mine', protect, async (req, res) => {
 router.post('/exams', protect, isOwnDeptHOD, async (req, res) => {
   let notificationStatus = 'queued'
   try {
-    const { level, courseCode, courseTitle, examDate, startTime, endTime, venue } = req.body
+    const { deptCode, facultyCode, level, courseCode, courseTitle, examDate, startTime, endTime, venue } = req.body
 
-    if (!level || !courseCode || !courseTitle || !examDate || !startTime || !endTime || !venue) {
+    if (!deptCode || !facultyCode || !level || !courseCode || !courseTitle || !examDate || !startTime || !endTime || !venue) {
       return res.status(400).json({ success: false, error: 'All exam schedule fields are required' })
     }
 
-    const exam = await ExamSchedule.create(buildHodTimetableRecord(req.user, {
+    const department = getDepartmentByCode(deptCode)
+    if (!department) {
+      return res.status(400).json({ success: false, error: 'Unknown department code' })
+    }
+    if (!isValidDepartmentFacultyPair(department.deptCode, facultyCode)) {
+      return res.status(400).json({ success: false, error: 'Department and faculty code do not match' })
+    }
+
+    const exam = await ExamSchedule.create({
+      deptCode: department.deptCode,
+      facultyCode: department.facultyCode,
       level, courseCode, courseTitle,
       examDate: new Date(examDate), startTime, endTime, venue,
       createdBy: req.user._id
-    }))
+    })
 
     try { await enqueueAcademicNotification({ source: exam, category: 'exam', title: 'New exam scheduled', body: `${courseCode} exam on ${new Date(examDate).toDateString()}` }) }
     catch (notificationError) { notificationStatus = 'not_queued'; console.error('Exam inbox enqueue failed:', notificationError.message) }
@@ -235,7 +250,7 @@ router.post('/exams', protect, isOwnDeptHOD, async (req, res) => {
   }
 })
 
-router.delete('/exams/:id', protect, isOwnDeptHOD, async (req, res) => {
+router.delete('/exams/:id', protect, async (req, res) => {
   let notificationStatus = 'queued'
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
