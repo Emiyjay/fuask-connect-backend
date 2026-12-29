@@ -78,7 +78,7 @@ router.get('/group/:groupId', protect, async (req, res) => {
     const skip = (page - 1) * limit
 
     const posts = await Post.find({ groupId: req.params.groupId })
-      .populate('authorId', 'displayName role department -_id')
+      .populate('authorId', 'displayName role department')
       .sort({ isPinned: -1, createdAt: -1 })
       .skip(skip)
       .limit(limit)
