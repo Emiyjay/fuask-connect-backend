@@ -45,6 +45,7 @@ No date-of-birth field, residential/home-address field, payment-card field, Stri
 | MongoDB provider | Application records described above, transmitted by the backend | Persistent application data store. |
 | Render | API requests and responses, including the data submitted to the backend | Backend hosting and processing. |
 | Vercel | Frontend application assets and web requests | Frontend hosting. No analytics or user-profile collection was identified in the frontend hosting code. |
+| Device dialer / WhatsApp (user-initiated) | Marketplace business contact number | When a user taps Call or WhatsApp, the number is passed to the device's selected dialer or WhatsApp handler. This is a user-initiated disclosure, not a background upload by FUASK Connect. |
 
 No Stripe, OpenAI, SendGrid, Twilio, AWS, Supabase or analytics integration was identified in the reviewed source. Provider-side operational logs, data residency, backup retention, subprocessors and account configuration require separate provider-console and contractual review.
 
