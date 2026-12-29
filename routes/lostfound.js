@@ -63,7 +63,7 @@ router.get('/', protect, async (req, res) => {
     if (category) filter.category = category
 
     const items = await LostFoundItem.find(filter)
-      .populate('reporterId', 'displayName department')
+      .populate('reporterId', 'displayName department -_id')
       .sort({ createdAt: -1 })
 
     res.status(200).json({ success: true, count: items.length, data: items.map(item => lostFoundResponse(item, req.user._id)) })
