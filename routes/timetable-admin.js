@@ -14,7 +14,7 @@ const LEVELS = ['100L', '200L', '300L', '400L', '500L', '600L']
 
 async function notifyAcademicEvent(payload) {
   try { await enqueueAcademicNotification(payload); return 'queued' }
-  catch (error) { console.error('Academic notification enqueue failed:', error.message || error); return 'not_queued' }
+  catch (error) { console.error('Internal operation failed'); return 'not_queued' }
 }
 
 function requireHOD(req, res, next) {
@@ -83,7 +83,7 @@ router.get('/overview', async (req, res) => {
     ])
     res.json({ success: true, data: { classes, exams, documents } })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to load timetable management data' })
   }
 })
@@ -113,7 +113,7 @@ router.post('/classes', async (req, res) => {
     const notificationStatus = await notifyAcademicEvent({ source: entry, category: 'timetable', title: 'Class added to your timetable', body: `${entry.courseCode} · ${entry.dayOfWeek}, ${entry.startTime}–${entry.endTime} · ${entry.venue}` })
     res.status(201).json({ success: true, message: 'Class published to the department timetable', notificationStatus, data: entry })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to add class' })
   }
 })
@@ -152,7 +152,7 @@ router.patch('/classes/:id', async (req, res) => {
     const notificationStatus = await notifyAcademicEvent({ source: entry, category: 'timetable', title: 'Class timetable changed', body: `${entry.courseCode} · ${entry.dayOfWeek}, ${entry.startTime}–${entry.endTime} · ${entry.venue}` })
     res.json({ success: true, notificationStatus, data: entry })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to update class' })
   }
 })
@@ -168,7 +168,7 @@ router.delete('/classes/:id', async (req, res) => {
     const notificationStatus = await notifyAcademicEvent({ source: entry, category: 'timetable', title: 'Class removed from your timetable', body: `${entry.courseCode} · ${entry.dayOfWeek}, ${entry.startTime} · ${entry.venue}`, eventVersion: `deleted:${new Date().toISOString()}` })
     res.json({ success: true, message: 'Class removed', notificationStatus })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to remove class' })
   }
 })
@@ -204,7 +204,7 @@ router.post('/exams', async (req, res) => {
     const notificationStatus = await notifyAcademicEvent({ source: exam, category: 'exam', title: 'New examination scheduled', body: `${exam.courseCode} · ${exam.examDate.toDateString()} · ${exam.startTime}–${exam.endTime} · ${exam.venue}` })
     res.status(201).json({ success: true, notificationStatus, data: exam })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to schedule exam' })
   }
 })
@@ -220,7 +220,7 @@ router.delete('/exams/:id', async (req, res) => {
     const notificationStatus = await notifyAcademicEvent({ source: exam, category: 'exam', title: 'Examination schedule withdrawn', body: `${exam.courseCode} · ${exam.examDate.toDateString()} · ${exam.startTime} · ${exam.venue}`, eventVersion: `deleted:${new Date().toISOString()}` })
     res.json({ success: true, message: 'Exam removed', notificationStatus })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to remove exam' })
   }
 })
@@ -246,7 +246,7 @@ router.post('/document', uploadField('file', 'fuask-connect/timetables'), async 
     const notificationStatus = await notifyAcademicEvent({ source: doc, category: 'timetable', title: 'Official timetable document updated', body: `A revised timetable PDF is available for ${doc.level}. Review the latest schedule.` })
     res.json({ success: true, notificationStatus, data: doc })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to upload timetable document' })
   }
 })
