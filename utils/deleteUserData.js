@@ -59,27 +59,10 @@ async function deleteUserData(userId) {
   const id = new mongoose.Types.ObjectId(userId)
   const uploadedUrls = await collectUploadedAssetUrls(id)
   const postIds = await Post.find({ authorId: id }).distinct('_id')
-
   const session = await mongoose.startSession()
+
   try {
     await session.withTransaction(async () => {
-        Comment.deleteMany({ $or: [{ authorId: id }, { postId: { $in: postIds } }] }).session(session),
-        Post.deleteMany({ authorId: id }).session(session),
-        Message.deleteMany({ $or: [{ senderId: id }, { receiverId: id }] }).session(session),
-        Notification.deleteMany({ recipient: id }).session(session),
-        Report.deleteMany({ $or: [{ reporterId: id }, { reportedUserid: id }, { reviewedBy: id }] }).session(session),
-        GroupMembership.deleteMany({ userId: id }).session(session),
-        Follow.deleteMany({ $or: [{ followerId: id }, { followingId: id }] }).session(session),
-        Block.deleteMany({ $or: [{ blockerId: id }, { blockedUserId: id }] }).session(session),
-        LostFoundItem.deleteMany({ reporterId: id }).session(session),
-        Business.deleteMany({ submittedBy: id }).session(session),
-        Material.deleteMany({ uploaderId: id }).session(session),
-        TimetableDocument.deleteMany({ uploadedBy: id }).session(session),
-        Timetable.deleteMany({ createdBy: id }).session(session),
-        ExamSchedule.deleteMany({ createdBy: id }).session(session),
-        Announcement.deleteMany({ createdBy: id }).session(session),
-        AuditLog.deleteMany({ actor: id }).session(session),
-        Group.updateMany({ createdBy: id }, { $set: { createdBy: null } }).session(session),
       await Comment.deleteMany({ $or: [{ authorId: id }, { postId: { $in: postIds } }] }).session(session)
       await Post.deleteMany({ authorId: id }).session(session)
       await Message.deleteMany({ $or: [{ senderId: id }, { receiverId: id }] }).session(session)
@@ -103,7 +86,12 @@ async function deleteUserData(userId) {
     await session.endSession()
   }
 
-  const assets = [...new Map(uploadedUrls.map(cloudinaryAsset).filter(Boolean).map(asset => [asset.resourceType + ':' + asset.publicId, asset])).values()]
+  const assets = [...new Map(
+    uploadedUrls
+      .map(cloudinaryAsset)
+      .filter(Boolean)
+      .map(asset => [asset.resourceType + ':' + asset.publicId, asset])
+  ).values()]
   const cleanupResults = await Promise.allSettled(assets.map(asset =>
     cloudinary.uploader.destroy(asset.publicId, { resource_type: asset.resourceType })
   ))
