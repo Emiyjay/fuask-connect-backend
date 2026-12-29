@@ -59,7 +59,7 @@ router.get('/', protect, async (req, res) => {
 
     res.json({ success: true, data: announcements })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to load announcements' })
   }
 })
@@ -80,7 +80,7 @@ router.get('/manage', protect, canPublish, async (req, res) => {
 
     res.json({ success: true, data: announcements })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to load announcement management data' })
   }
 })
@@ -163,10 +163,10 @@ router.post('/', protect, canPublish, async (req, res) => {
     try {
       const eventKey = ['Announcement', announcement._id.toString(), announcement.createdAt.toISOString()].join(':')
       await enqueueNotification({ eventKey, type: 'announcement', payload: announcement.toObject() })
-    } catch (notificationError) { notificationStatus = 'not_queued'; console.error('Announcement inbox enqueue failed:', notificationError.message) }
+    } catch (notificationError) { notificationStatus = 'not_queued'; console.error('Announcement inbox enqueue failed:', { errorName: notificationError?.name || 'Error', errorCode: notificationError?.code || undefined }) }
     res.status(201).json({ success: true, notificationStatus, data: announcement })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to publish announcement' })
   }
 })
@@ -189,7 +189,7 @@ router.delete('/:id', protect, canPublish, async (req, res) => {
 
     res.json({ success: true, message: 'Announcement removed' })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to remove announcement' })
   }
 })
