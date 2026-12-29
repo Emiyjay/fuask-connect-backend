@@ -106,7 +106,7 @@ router.get('/businesses', protect, async (req, res) => {
 router.get('/businesses/admin/pending', protect, canVerifyBusiness, async (req, res) => {
   try {
     const pending = await Business.find({ status: 'pending' })
-      .populate('submittedBy', 'displayName role department')
+      .populate('submittedBy', 'displayName role department -_id')
       .sort({ createdAt: -1 })
 
     res.status(200).json({ success: true, count: pending.length, data: pending.map(item => businessResponse(item, { includeSubmitter: true })) })
