@@ -39,18 +39,16 @@ function cloudinaryAsset(url) {
 }
 
 async function collectUploadedAssetUrls(userId) {
-  const [businesses, lostItems, materials, timetableDocs, posts] = await Promise.all([
+  const [businesses, lostItems, materials, posts] = await Promise.all([
     Business.find({ submittedBy: userId }).select('imageUrl').lean(),
     LostFoundItem.find({ reporterId: userId }).select('imageUrl').lean(),
     Material.find({ uploaderId: userId }).select('fileUrl').lean(),
-    TimetableDocument.find({ uploadedBy: userId }).select('fileUrl').lean(),
     Post.find({ authorId: userId }).select('media.url').lean()
   ])
   return [
     ...businesses.map(item => item.imageUrl),
     ...lostItems.map(item => item.imageUrl),
     ...materials.map(item => item.fileUrl),
-    ...timetableDocs.map(item => item.fileUrl),
     ...posts.flatMap(item => (item.media || []).map(media => media.url))
   ].filter(Boolean)
 }
