@@ -5,7 +5,7 @@ const timetableDocumentSchema = new mongoose.Schema({
   facultyCode: { type: String, required: true },
   level: { type: String, required: true },
   fileUrl: { type: String, required: true },
-  uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }
+  uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
 }, { timestamps: true })
 
 // one current document per department + level — new uploads replace, not stack up
