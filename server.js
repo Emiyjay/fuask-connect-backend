@@ -13,7 +13,6 @@ const sanitizeBody = require('./middleware/sanitize')
 const app = express()
 
 app.set('trust proxy', 1)
-
 app.use(helmet())
 app.use(express.json({ limit: '10mb' }))
 app.use(sanitizeBody)
@@ -26,7 +25,6 @@ app.use(cors({
   }
 }))
 
-// Keep platform health probes independent of user-facing API rate limits.
 app.use('/health', require('./routes/health'))
 
 const globalLimiter = rateLimit({
@@ -40,7 +38,11 @@ app.use(globalLimiter)
 
 connectDB()
   .then(() => startNotificationOutboxWorker())
-  .catch(error => { console.error('Backend startup failed:', error); process.exit(1) })
+  .catch(() => {
+    // Avoid logging raw driver/provider errors that may contain connection details.
+    console.error('Backend startup failed; inspect server configuration and internal diagnostics.')
+    process.exit(1)
+  })
 
 app.use('/api/auth', require('./routes/auth'))
 app.use('/api/admin', require('./routes/admin'))
@@ -62,13 +64,11 @@ app.get('/', (req, res) => {
   res.json({ success: true, message: 'FUASK Connect Backend Running', version: '1.0.0', university: 'Federal University of Applied Sciences, Kachia' })
 })
 
-app.use((req, res) => res.status(404).json({ success: false, error: `Route ${req.originalUrl} not found` }))
+// Do not reflect request URLs: query strings can contain sensitive parameters.
+app.use((req, res) => res.status(404).json({ success: false, error: 'Route not found' }))
 
 const PORT = process.env.PORT || 5000
 app.listen(PORT, () => {
-  console.log(`\n======================`)
-  console.log(`FUASK CONNECT BACKEND STARTED`)
+  console.log('FUASK Connect backend started.')
   console.log(`Port: ${PORT}`)
-  console.log(`http://localhost:${PORT}`)
-  console.log(`======================\n`)
 })
