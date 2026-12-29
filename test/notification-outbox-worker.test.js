@@ -71,7 +71,7 @@ test('worker schedules a failed delivery for retry with bounded backoff', async 
   const job = { _id: 'job-2', eventKey: 'event-2', attempts: 2, maxAttempts: 8 }
   const harness = makeHarness({
     job,
-    deliverJob: async () => { throw new Error('Notification delivery failed') }
+    deliverJob: async () => { throw new Error('temporary provider failure') }
   })
 
   assert.equal(await harness.worker.processOne(), true)
