@@ -142,7 +142,7 @@ test('MongoDB worker retries failed delivery and recovers stale processing locks
       clock,
       deliverJob: async () => {
         attempts += 1
-        if (attempts === 1) throw new Error('Notification delivery failed')
+        if (attempts === 1) throw new Error('temporary integration failure')
       },
       logger: { error: () => {} }
     })
