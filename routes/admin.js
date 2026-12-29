@@ -48,7 +48,7 @@ router.get('/audit', protect, async (req, res) => {
       .limit(100)
     res.json({ success: true, data: logs })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to load audit logs' })
   }
 })
@@ -85,7 +85,7 @@ router.get('/overview', protect, async (req, res) => {
       }
     })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to load administrative overview' })
   }
 })
@@ -128,7 +128,7 @@ router.patch('/users/:id/status', protect, canManageStatus, async (req, res) => 
       data: { id: targetUser._id, displayName: targetUser.displayName, accountStatus: targetUser.accountStatus }
     })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to update status' })
   }
 })
@@ -222,7 +222,7 @@ router.patch('/users/:id/promote', protect, onlySuperAdmin, async (req, res) => 
       }
     })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to promote user' })
   }
 })
