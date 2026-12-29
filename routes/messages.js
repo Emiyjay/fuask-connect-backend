@@ -508,8 +508,8 @@ router.delete('/:userId/block', protect, async (req, res) => {
 router.get('/admin/reports', protect, canReviewReports, async (req, res) => {
   try {
     const reports = await Report.find({ status: 'pending' })
-      .populate('reporterId', 'displayName email')
-      .populate('reportedUserId', 'displayName email department')
+      .populate('reporterId', 'displayName role department')
+      .populate('reportedUserId', 'displayName department')
       .sort({ createdAt: -1 })
 
     res.status(200).json({
