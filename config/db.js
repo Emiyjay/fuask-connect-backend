@@ -3,15 +3,16 @@ const mongoose = require('mongoose')
 const connectDB = async () => {
   try {
     const conn = await mongoose.connect(process.env.MONGODB_URI)
-    console.log(`✅ MongoDB Connected: ${conn.connection.host}`)
-  } catch (error) {
-    console.error(`❌ MongoDB Connection Error: ${error.message}`)
+    console.log(`MongoDB connected: ${conn.connection.host}`)
+  } catch {
+    // Database driver errors can contain connection details; never log them.
+    console.error('MongoDB connection failed; check MONGODB_URI and database network access.')
     process.exit(1)
   }
 }
 
 mongoose.connection.on('disconnected', () => {
-  console.warn('⚠️  MongoDB disconnected')
+  console.warn('MongoDB disconnected')
 })
 
 process.on('SIGINT', async () => {
