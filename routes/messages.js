@@ -44,7 +44,7 @@ router.put('/public-key', protect, async (req, res) => {
 
     res.status(200).json({ success: true, message: 'Public key saved' })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to save public key' })
   }
 })
@@ -74,7 +74,7 @@ router.get('/public-key/:userId', protect, async (req, res) => {
       }
     })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to fetch public key' })
   }
 })
@@ -233,7 +233,7 @@ router.post('/', protect, messageLimiter, async (req, res) => {
       data: message
     })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({
       success: false,
       error: 'Failed to send message'
@@ -311,7 +311,7 @@ router.get('/conversations', protect, async (req, res) => {
       data
     })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({
       success: false,
       error: 'Failed to fetch conversations'
@@ -366,7 +366,7 @@ router.post('/:id/report', protect, async (req, res) => {
       message: 'Report submitted. Admin will review it.'
     })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({
       success: false,
       error: 'Failed to submit report'
@@ -404,7 +404,7 @@ router.get('/:userId/block', protect, async (req, res) => {
       }
     })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({
       success: false,
       error: 'Failed to check block status'
@@ -461,7 +461,7 @@ router.post('/:userId/block', protect, async (req, res) => {
       message: 'User blocked'
     })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({
       success: false,
       error: 'Failed to block user'
@@ -497,7 +497,7 @@ router.delete('/:userId/block', protect, async (req, res) => {
       message: 'User unblocked'
     })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({
       success: false,
       error: 'Failed to unblock user'
@@ -518,7 +518,7 @@ router.get('/admin/reports', protect, canReviewReports, async (req, res) => {
       data: reports
     })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({
       success: false,
       error: 'Failed to fetch reports'
@@ -583,7 +583,7 @@ router.get('/:userId', protect, async (req, res) => {
       data: messages
     })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({
       success: false,
       error: 'Failed to fetch messages'
