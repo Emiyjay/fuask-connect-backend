@@ -56,7 +56,7 @@ router.get('/:id', protect, canViewDirectory, async (req, res) => {
       }
     })
   } catch (error) {
-    console.error(error)
+    console.error('Operation failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to load student record' })
   }
 })
@@ -127,7 +127,7 @@ router.get('/', protect, canViewDirectory, async (req, res) => {
 
     res.json({ success: true, data, meta: { count: data.length, scope: req.user.role } })
   } catch (error) {
-    console.error(error)
+    console.error('Operation failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to load student directory' })
   }
 })
