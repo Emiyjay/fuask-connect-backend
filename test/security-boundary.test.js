@@ -97,3 +97,19 @@ test('non-scoped staff roles do not require department or faculty scope', async 
     await assert.doesNotReject(user.validate(), role)
   }
 })
+
+test('user JSON serialization excludes authentication and push credentials', () => {
+  const user = baseUser('student', {
+    fcmToken: 'private-device-token',
+    tokenVersion: 7,
+    verificationOTP: 'private-verification-hash',
+    passwordResetOTP: 'private-reset-hash'
+  })
+  const json = user.toJSON()
+  assert.equal(json.passwordHash, undefined)
+  assert.equal(json.verificationOTP, undefined)
+  assert.equal(json.passwordResetOTP, undefined)
+  assert.equal(json.fcmToken, undefined)
+  assert.equal(json.tokenVersion, undefined)
+  assert.equal(json.displayName, 'Test User')
+})
