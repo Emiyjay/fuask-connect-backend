@@ -30,7 +30,7 @@ router.get('/:id', protect, canViewDirectory, async (req, res) => {
       _id: req.params.id,
       role: 'student',
       ...buildScope(req.user)
-    }).select('displayName matricNumber department faculty facultyCode deptCode level enrollmentYear programDuration accountStatus isVerified createdAt lastActive')
+    }).select('displayName matricNumber department faculty facultyCode deptCode level enrollmentYear programDuration accountStatus')
 
     if (!student) {
       return res.status(404).json({ success: false, error: 'Student not found in your administrative scope' })
@@ -50,9 +50,6 @@ router.get('/:id', protect, canViewDirectory, async (req, res) => {
         enrollmentYear: student.enrollmentYear,
         programDuration: student.programDuration,
         accountStatus: student.accountStatus,
-        isVerified: student.isVerified,
-        createdAt: student.createdAt,
-        lastActive: student.lastActive
       }
     })
   } catch (error) {
