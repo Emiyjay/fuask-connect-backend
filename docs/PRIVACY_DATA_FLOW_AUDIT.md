@@ -1,0 +1,101 @@
+# FUASK Connect — Personal Data Flow and Privacy Audit
+
+Audit scope: frontend repository `Emiyjay/fuask-connect-app` and backend repository `Emiyjay/fuask-connect-backend`, source reviewed on 29 December 2026. This document describes code-level flows; it does not claim to inspect production database contents, provider dashboards, deployed environment values, backups, or provider-side access logs.
+
+## 1. Data collection and destinations
+
+| Collection point / API | Data received | Storage and use |
+|---|---|---|
+| Student registration — `POST /api/auth/register/student` | Display name, email, password, matric number or serial/year/faculty/department/admission category | MongoDB `User`; password is bcrypt-hashed before persistence. Email is used for verification. |
+| Staff registration — `POST /api/auth/register/staff` | Display name, email, phone number, password, department and faculty codes | MongoDB `User`; password is bcrypt-hashed. Staff phone is retained as account contact data. |
+| Login — `POST /api/auth/login` | Email, matric number or phone identifier; plaintext password in transit to the backend over HTTPS | Identifier is used to locate the account; bcrypt compares the submitted password to `passwordHash`. A JWT is returned to the client. Password is not persisted. |
+| Email verification — `POST /api/auth/verify` and resend | Email and one-time code | OTP hash and expiry/attempt metadata in MongoDB. Raw OTP is sent to Resend for delivery, not stored as plaintext in MongoDB. |
+| Password reset — forgot/reset endpoints | Email, OTP and new plaintext password | OTP hash and expiry in MongoDB; new password bcrypt-hashed before storage. Resend delivers the reset code. |
+| Profile — `GET /api/auth/me` | Authenticated session | Returns the signed-in user's limited profile projection. |
+| Push registration — `PATCH /api/auth/fcm-token` | Firebase Cloud Messaging device token | Stored on the user's MongoDB record. No app-side device fingerprint or hardware inventory was identified in the reviewed frontend. |
+| Direct messages — `POST /api/messages` | Recipient ID, ciphertext, nonce, sender ciphertext and sender nonce | MongoDB `Message`; server stores encrypted payloads and message metadata. The server does not receive message plaintext through this route. |
+| Message reports | Message/report identifiers, disclosed message content and report reason | MongoDB `Report`; available to authorised report reviewers. Reported content is intentionally disclosed for moderation. |
+| Group posts and comments | Text, group ID, media uploads | MongoDB `Post` and `Comment`; media files uploaded to Cloudinary. |
+| Lost-and-found | Title, description, category, campus location and optional image | MongoDB `LostFoundItem`; image uploaded to Cloudinary. The location field is free text and users should not enter a home address or private contact details. |
+| Marketplace business listing | Business name, description, category, campus location, contact phone, WhatsApp number and optional image | MongoDB `Business`; image uploaded to Cloudinary. Contact numbers are returned to authenticated marketplace users for business contact. |
+| Learning materials | Title, course code, department, access scope/group and uploaded file | MongoDB `Material`; file uploaded to Cloudinary. |
+| Timetable document | Department, faculty, level and uploaded document | MongoDB `TimetableDocument`; file uploaded to Cloudinary. |
+| Administrative audit events | Actor account ID, action, target type/ID and limited metadata | MongoDB `AuditLog`. Schema supports an IP address, but reviewed callers do not currently pass `req.ip`; application audit records therefore do not presently populate it. Infrastructure providers may independently retain request IPs in their operational logs. |
+
+### Fields not found as current collection points
+
+No date-of-birth field, residential/home-address field, payment-card field, Stripe integration, analytics SDK, error-tracking SDK, or AI API integration was identified in the reviewed application source. Marketplace and lost-and-found location fields are campus/business/item locations, not a dedicated residential-address field.
+
+## 2. Storage locations
+
+- **MongoDB:** account identity and academic attributes, password hashes, OTP hashes and expiry metadata, FCM tokens, messages and their encrypted payloads, reports, posts, comments, listings, materials, notifications, group relationships and audit events.
+- **Cloudinary:** user-uploaded images and files. MongoDB stores the corresponding hosted URLs and metadata. The upload middleware does not intentionally attach the uploader's email or phone as provider metadata.
+- **Native devices:** Expo SecureStore stores session credentials and messaging key material.
+- **Web browser:** the session token is stored in session-scoped browser storage; the profile cache is held in memory. A migration removes legacy auth values from localStorage when the new storage code runs. Browser session storage remains readable by JavaScript and is not an HttpOnly-cookie substitute.
+- **Web messaging keys:** the current TweetNaCl private messaging key is persisted in browser localStorage to survive reloads. This is a high-priority residual risk because an XSS vulnerability could read it. Moving it safely requires a compatible encrypted/non-extractable key-storage design; simply deleting it would make existing encrypted message history undecryptable.
+- **Theme and install preferences:** localStorage values are non-personal UI preferences.
+
+## 3. Third-party data transfers
+
+| Provider | Data sent | Purpose / minimisation |
+|---|---|---|
+| Resend | Recipient email, display name, one-time verification or password-reset code, message subject/body | Email delivery. No password is sent to Resend. |
+| Cloudinary | Uploaded file bytes, file/resource type and destination folder | Hosting user-selected images and documents. Uploader email/phone is not intentionally included in upload metadata. |
+| Firebase Cloud Messaging | FCM device token, notification title and body | Push delivery. Direct-message pushes now use generic text rather than the sender's name. Group-post pushes now omit post content. |
+| MongoDB provider | Application records described above, transmitted by the backend | Persistent application data store. |
+| Render | API requests and responses, including the data submitted to the backend | Backend hosting and processing. |
+| Vercel | Frontend application assets and web requests | Frontend hosting. No analytics or user-profile collection was identified in the frontend hosting code. |
+
+No Stripe, OpenAI, SendGrid, Twilio, AWS, Supabase or analytics integration was identified in the reviewed source. Provider-side operational logs, data residency, backup retention, subprocessors and account configuration require separate provider-console and contractual review.
+
+## 4. Password and authentication handling
+
+- Registration and reset flows use `bcryptjs` with cost factor 12 for account passwords.
+- Verification and password-reset OTPs are bcrypt-hashed with cost factor 10 before being stored.
+- Login uses `bcrypt.compare`; the plaintext password is not saved.
+- `passwordHash`, OTP hashes, OTP expiry/attempt fields, FCM token and token version are excluded from normal User JSON serialization.
+- The profile endpoint now returns an explicit field allowlist.
+- JWTs are returned to the client after successful login/verification. On web, the current token remains accessible to JavaScript in sessionStorage; HttpOnly-cookie authentication is still a recommended follow-up.
+
+## 5. Logs and diagnostics
+
+The review found and removed raw provider/driver error details from the backend upload middleware and notification outbox worker. The outbox no longer persists raw exception text in `lastError`. Email, push, route and audit failures use generic messages. The client appearance-preference warning no longer prints an exception object.
+
+Remaining logs should continue to be checked whenever new integrations are introduced. Platform access logs are outside the application source audit and may contain IP addresses, request paths or operational metadata.
+
+## 6. Response filtering
+
+Implemented:
+- `GET /api/auth/me` returns a narrow profile projection instead of the full Mongoose document.
+- User JSON serialization removes authentication internals and the FCM token.
+- Existing student-directory and messaging-directory queries use explicit selected fields.
+- Push payloads no longer include direct-message sender names or group-post content.
+
+Residual review:
+- Some resource endpoints still return Mongoose resource documents (for example business listings, materials, lost-and-found records, posts, comments, groups and timetable records). Their resource IDs and operational metadata may be needed by the UI, but each endpoint should be converted to a role-aware DTO before production privacy sign-off.
+- Administrative report and audit endpoints intentionally expose selected identity details to authorised reviewers. Their access scope and purpose must remain restricted and audited.
+- Public marketplace contact numbers are disclosed to signed-in users. Listing owners should be clearly informed before publishing.
+
+## 7. Account deletion
+
+The new `DELETE /api/auth/account` endpoint requires an authenticated session, the current password and the exact confirmation word `DELETE`. It removes the user's account and related:
+- messages, posts and comments;
+- reports where the user is reporter, reported person or reviewer;
+- group memberships, follows and blocks;
+- lost-and-found items, business listings and uploaded learning materials;
+- timetable documents and timetable/exam/announcement records created by the account;
+- notifications and audit records attributed to the account.
+
+Groups created by the account are retained with their creator reference cleared. The account and MongoDB records are deleted in a database transaction. Cloudinary deletion is attempted for associated uploaded assets after the database transaction. If an asset URL cannot be resolved or provider deletion fails, the API reports a pending-cleanup count; administrator follow-up is required. Backups and provider-side retention are not instantly erased by this endpoint.
+
+## 8. Open risks and production gates
+
+1. Replace web messaging private-key localStorage persistence with a reviewed secure browser key-storage design without breaking existing encrypted conversations.
+2. Move web JWT authentication to HttpOnly, Secure, SameSite cookies and add CSRF protections; sessionStorage remains JavaScript-readable.
+3. Complete response DTO/field allowlist review for all resource endpoints and verify that role-scoped endpoints reveal only necessary fields.
+4. Confirm Cloudinary deletion behaviour for image/raw resources and add retryable cleanup tracking rather than relying solely on a synchronous best-effort call.
+5. Define an approved retention policy for audit events, reports, messages, uploaded files and backups. Account deletion currently deletes user-attributed audit records; institutional/legal retention requirements may require a different anonymisation policy.
+6. Review Render, Vercel, MongoDB, Resend, Cloudinary and Firebase provider settings, data-region, retention, access controls and data-processing terms.
+7. Add integration tests for account deletion and provider asset cleanup using a replica-set test database; verify that partial provider failures are surfaced without restoring the deleted account.
+
+This is a source-code audit and remediation record, not a legal compliance certification or a claim that provider-side copies and backups have already been purged.
