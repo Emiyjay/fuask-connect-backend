@@ -86,6 +86,7 @@ async function deleteUserData(userId) {
     await session.endSession()
   }
 
+  const unresolvedAssetUrls = uploadedUrls.filter(url => !cloudinaryAsset(url)).length
   const assets = [...new Map(
     uploadedUrls
       .map(cloudinaryAsset)
@@ -97,7 +98,7 @@ async function deleteUserData(userId) {
   ))
   const failedAssetCleanup = cleanupResults.filter(result => result.status === 'rejected').length
 
-  return { deleted: true, uploadedAssetsFound: assets.length, failedAssetCleanup }
+  return { deleted: true, uploadedAssetsFound: assets.length, failedAssetCleanup, unresolvedAssetUrls }
 }
 
 module.exports = { deleteUserData }
