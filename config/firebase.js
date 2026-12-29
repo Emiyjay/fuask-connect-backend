@@ -4,17 +4,21 @@ const { getMessaging } = require('firebase-admin/messaging')
 let initialized = false
 let messaging = null
 
-try {
-  const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT
-    ? JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)
-    : require('./firebase-service-account.json')
+const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT
 
-  const app = initializeApp({ credential: cert(serviceAccount) })
-  messaging = getMessaging(app)
-  initialized = true
-  console.log('✅ Firebase Admin initialized — push notifications active')
-} catch (error) {
-  console.warn(`⚠️  Firebase init failed: ${error.message}`)
+if (!serviceAccountJson) {
+  console.warn('Firebase Admin is not configured; push notifications are disabled.')
+} else {
+  try {
+    const serviceAccount = JSON.parse(serviceAccountJson)
+    const app = initializeApp({ credential: cert(serviceAccount) })
+    messaging = getMessaging(app)
+    initialized = true
+    console.log('Firebase Admin initialized; push notifications are active.')
+  } catch {
+    // Do not log credential material or provider error details.
+    console.error('Firebase Admin initialization failed; check server-side configuration.')
+  }
 }
 
 module.exports = { messaging, initialized }
