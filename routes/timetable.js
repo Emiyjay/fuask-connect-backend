@@ -58,7 +58,7 @@ router.get('/mine', protect, async (req, res) => {
 
     res.status(200).json({ success: true, count: classes.length, data: classes })
   } catch (error) {
-    console.error(error)
+    console.error('Operation failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch timetable' })
   }
 })
@@ -74,7 +74,7 @@ router.get('/department/:deptCode', protect, async (req, res) => {
 
     res.status(200).json({ success: true, count: classes.length, data: classes })
   } catch (error) {
-    console.error(error)
+    console.error('Operation failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch department timetable' })
   }
 })
@@ -95,10 +95,10 @@ router.post('/', protect, isOwnDeptHOD, async (req, res) => {
     }))
 
     try { await enqueueAcademicNotification({ source: entry, category: 'timetable', title: 'Timetable updated', body: `${courseCode} added — ${dayOfWeek} ${startTime}, ${venue}` }) }
-    catch (notificationError) { notificationStatus = 'not_queued'; console.error('Timetable inbox enqueue failed:', notificationError.message) }
+    catch (notificationError) { notificationStatus = 'not_queued'; console.error('Timetable inbox enqueue failed:', { errorName: notificationError?.name || 'Error', errorCode: notificationError?.code || undefined }) }
     res.status(201).json({ success: true, message: 'Class added to timetable', notificationStatus, data: entry })
   } catch (error) {
-    console.error(error)
+    console.error('Operation failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to add class' })
   }
 })
@@ -120,10 +120,10 @@ router.delete('/:id', protect, isOwnDeptHOD, async (req, res) => {
 
     await Timetable.deleteOne({ _id: entry._id })
     try { await enqueueAcademicNotification({ source: entry, category: 'timetable', title: 'Timetable change', body: `${entry.courseCode} class on ${entry.dayOfWeek} has been removed`, eventVersion: `deleted:${new Date().toISOString()}` }) }
-    catch (notificationError) { notificationStatus = 'not_queued'; console.error('Timetable inbox enqueue failed:', notificationError.message) }
+    catch (notificationError) { notificationStatus = 'not_queued'; console.error('Timetable inbox enqueue failed:', { errorName: notificationError?.name || 'Error', errorCode: notificationError?.code || undefined }) }
     res.status(200).json({ success: true, message: 'Class removed', notificationStatus })
   } catch (error) {
-    console.error(error)
+    console.error('Operation failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to remove class' })
   }
 })
@@ -155,7 +155,7 @@ router.post('/document', protect, isOwnDeptHOD, ...uploadField('file', 'fuask-co
 
     res.status(200).json({ success: true, message: 'Official timetable document updated', data: doc })
   } catch (error) {
-    console.error(error)
+    console.error('Operation failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to upload document' })
   }
 })
@@ -176,7 +176,7 @@ router.get('/document/mine', protect, async (req, res) => {
 
     res.status(200).json({ success: true, data: doc })
   } catch (error) {
-    console.error(error)
+    console.error('Operation failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch document' })
   }
 })
@@ -206,7 +206,7 @@ router.get('/exams/mine', protect, async (req, res) => {
 
     res.status(200).json({ success: true, count: data.length, data })
   } catch (error) {
-    console.error(error)
+    console.error('Operation failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch exam schedule' })
   }
 })
@@ -227,10 +227,10 @@ router.post('/exams', protect, isOwnDeptHOD, async (req, res) => {
     }))
 
     try { await enqueueAcademicNotification({ source: exam, category: 'exam', title: 'New exam scheduled', body: `${courseCode} exam on ${new Date(examDate).toDateString()}` }) }
-    catch (notificationError) { notificationStatus = 'not_queued'; console.error('Exam inbox enqueue failed:', notificationError.message) }
+    catch (notificationError) { notificationStatus = 'not_queued'; console.error('Exam inbox enqueue failed:', { errorName: notificationError?.name || 'Error', errorCode: notificationError?.code || undefined }) }
     res.status(201).json({ success: true, message: 'Exam scheduled', notificationStatus, data: exam })
   } catch (error) {
-    console.error(error)
+    console.error('Operation failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to schedule exam' })
   }
 })
@@ -252,10 +252,10 @@ router.delete('/exams/:id', protect, isOwnDeptHOD, async (req, res) => {
 
     await ExamSchedule.deleteOne({ _id: exam._id })
     try { await enqueueAcademicNotification({ source: exam, category: 'exam', title: 'Exam schedule changed', body: `${exam.courseCode} exam scheduled for ${new Date(exam.examDate).toDateString()} has been removed`, eventVersion: `deleted:${new Date().toISOString()}` }) }
-    catch (notificationError) { notificationStatus = 'not_queued'; console.error('Exam inbox enqueue failed:', notificationError.message) }
+    catch (notificationError) { notificationStatus = 'not_queued'; console.error('Exam inbox enqueue failed:', { errorName: notificationError?.name || 'Error', errorCode: notificationError?.code || undefined }) }
     res.status(200).json({ success: true, message: 'Exam removed', notificationStatus })
   } catch (error) {
-    console.error(error)
+    console.error('Operation failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to remove exam' })
   }
 })
