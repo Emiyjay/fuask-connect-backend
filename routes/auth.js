@@ -1,4 +1,5 @@
 const express = require('express')
+const mongoose = require('mongoose')
 const crypto = require('crypto')
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
@@ -24,6 +25,7 @@ const { syncStudentGroups, syncStaffGroups } = require('../utils/groupSync')
 const { protect } = require('../middleware/auth')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
 const validateEmail = require('../utils/validateEmail')
+const { deleteUserData } = require('../utils/deleteUserData')
 
 
 function generateOTP() {
@@ -625,6 +627,38 @@ router.patch('/fcm-token', protect, async (req, res) => {
   }
 })
 
+router.delete('/account', protect, async (req, res) => {
+  try {
+    const { password, confirmation } = req.body || {}
+    if (confirmation !== 'DELETE' || typeof password !== 'string' || !password) {
+      return res.status(400).json({
+        success: false,
+        error: 'Enter your password and the word DELETE to confirm account deletion.'
+      })
+    }
+
+    const account = await User.findById(req.user._id).select('+passwordHash')
+    if (!account || !(await bcrypt.compare(password, account.passwordHash))) {
+      return res.status(401).json({ success: false, error: 'Account confirmation failed.' })
+    }
+
+    const result = await deleteUserData(account._id)
+    return res.status(200).json({
+      success: true,
+      message: result.failedAssetCleanup === 0
+        ? 'Your account and associated personal data have been deleted.'
+        : 'Your account data was deleted. Some uploaded files require administrator cleanup.',
+      uploadedAssetCleanupPending: result.failedAssetCleanup
+    })
+  } catch {
+    console.error('Account deletion failed; personal data deletion requires administrator review.')
+    return res.status(500).json({
+      success: false,
+      error: 'Account deletion could not be completed. Please contact support before retrying.'
+    })
+  }
+})
+
 router.get('/me', protect, async (req, res) => {
   try {
     // Always expose the canonical faculty label derived from the verified faculty code.
@@ -635,9 +669,29 @@ router.get('/me', protect, async (req, res) => {
       await req.user.save()
     }
 
+    const user = req.user
     res.status(200).json({
       success: true,
-      data: req.user
+      data: {
+        id: user._id,
+        displayName: user.displayName,
+        email: user.email,
+        phoneNumber: user.phoneNumber || null,
+        matricNumber: user.matricNumber || null,
+        department: user.department || null,
+        faculty: user.faculty || null,
+        facultyCode: user.facultyCode || null,
+        deptCode: user.deptCode || null,
+        enrollmentYear: user.enrollmentYear || null,
+        programDuration: user.programDuration || null,
+        admissionType: user.admissionType || null,
+        role: user.role,
+        accountStatus: user.accountStatus,
+        isVerified: user.isVerified,
+        level: user.level,
+        isGraduated: user.isGraduated,
+        createdAt: user.createdAt
+      }
     })
   } catch (error) {
     console.error('Internal operation failed')
