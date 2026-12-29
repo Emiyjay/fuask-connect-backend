@@ -162,7 +162,7 @@ router.post('/register/student', registrationLimiter, async (req, res) => {
       }
     })
   } catch (error) {
-    console.error('Student registration failed:', error.message || error)
+    console.error('Student registration failed:', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     if (error.code === 11000) {
       return res.status(409).json({ success: false, error: 'This matric number or email is already registered' })
     }
@@ -272,7 +272,7 @@ router.post('/register/staff', registrationLimiter, async (req, res) => {
       }
     })
   } catch (error) {
-    console.error('Staff registration failed:', error.message || error)
+    console.error('Staff registration failed:', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     if (error.code === 11000) {
       return res.status(409).json({ success: false, error: 'This phone number or email is already registered' })
     }
@@ -369,7 +369,7 @@ router.post('/verify', verificationLimiter, async (req, res) => {
         await syncStaffGroups(account)
       }
     } catch (groupSyncError) {
-      console.error('Verified account group sync failed:', groupSyncError.message || groupSyncError)
+      console.error('Verified account group sync failed:', { errorName: groupSyncError?.name || 'Error', errorCode: groupSyncError?.code || undefined })
     }
 
     const token = generateToken(account)
@@ -387,7 +387,7 @@ router.post('/verify', verificationLimiter, async (req, res) => {
       }
     })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Verification failed' })
   }
 })
@@ -411,7 +411,7 @@ router.post('/resend-otp', resendOtpLimiter, async (req, res) => {
       message: 'If an unverified account exists for that email, a new code may be sent. Check your inbox and spam folder.'
     })
   } catch (error) {
-    console.error('Resend OTP failed:', error.message || error)
+    console.error('Resend OTP failed:', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     // Match the unknown/verified-account response even when the mail provider fails.
     res.status(200).json({
       success: true,
@@ -476,7 +476,7 @@ router.post('/login', loginLimiter, async (req, res) => {
         await syncStaffGroups(user)
       }
     } catch (syncError) {
-      console.error('Academic group sync failed during login:', syncError.message || syncError)
+      console.error('Academic group sync failed during login:', { errorName: syncError?.name || 'Error', errorCode: syncError?.code || undefined })
     }
 
     const token = generateToken(user)
@@ -494,7 +494,7 @@ router.post('/login', loginLimiter, async (req, res) => {
       }
     })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Login failed' })
   }
 })
@@ -505,7 +505,7 @@ router.post('/logout', protect, async (req, res) => {
     await req.user.save()
     res.status(200).json({ success: true, message: 'Logged out from all devices' })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Logout failed' })
   }
 })
@@ -524,7 +524,7 @@ router.post('/forgot-password', forgotPasswordLimiter, async (req, res) => {
 
     res.status(200).json({ success: true, message: 'If that email is registered, a reset code may be sent. If it does not arrive, check your spam folder or try again later.' })
   } catch (error) {
-    console.error('Forgot password request failed:', error.message || error)
+    console.error('Forgot password request failed:', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(200).json({ success: true, message: 'If that email is registered, a reset code may be sent. If it does not arrive, check your spam folder or try again later.' })
   }
 })
@@ -605,7 +605,7 @@ router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
 
     res.status(200).json({ success: true, message: 'Password reset successful. Please log in with your new password.' })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to reset password' })
   }
 })
@@ -620,7 +620,7 @@ router.patch('/fcm-token', protect, async (req, res) => {
     await req.user.save()
     res.status(200).json({ success: true, message: 'Push token registered' })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to register push token' })
   }
 })
@@ -640,7 +640,7 @@ router.get('/me', protect, async (req, res) => {
       data: req.user
     })
   } catch (error) {
-    console.error('Could not normalize faculty profile:', error.message || error)
+    console.error('Could not normalize faculty profile:', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Could not load your profile' })
   }
 })
