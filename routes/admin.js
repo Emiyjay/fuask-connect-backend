@@ -43,7 +43,7 @@ router.get('/audit', protect, async (req, res) => {
     }
     const { auditFilter } = buildAdminScope(req.user.role, req.user, { departmentCodes, actorIds })
     const logs = await AuditLog.find(auditFilter)
-      .populate('actor', 'displayName role department')
+      .populate('actor', 'displayName role department -_id')
       .sort({ createdAt: -1 })
       .limit(100)
     res.json({ success: true, data: logs })
