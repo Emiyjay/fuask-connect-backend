@@ -224,7 +224,7 @@ router.post('/', protect, messageLimiter, async (req, res) => {
       sendPushNotification(
         receiver.fcmToken,
         'New message',
-        `${req.user.displayName} sent you a message`
+        'A new message is waiting for you.'
       )
     }
 
