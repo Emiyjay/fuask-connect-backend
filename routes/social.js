@@ -26,7 +26,7 @@ router.post('/follow/:userId', protect, async (req, res) => {
 
     res.status(201).json({ success: true, message: `You are now following ${targetUser.displayName}` })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to follow user' })
   }
 })
@@ -39,7 +39,7 @@ router.delete('/follow/:userId', protect, async (req, res) => {
     }
     res.status(200).json({ success: true, message: 'Unfollowed' })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to unfollow user' })
   }
 })
@@ -58,7 +58,7 @@ router.get('/followers/:userId', protect, async (req, res) => {
 
     res.status(200).json({ success: true, count: data.length, data })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch followers' })
   }
 })
@@ -77,7 +77,7 @@ router.get('/following/:userId', protect, async (req, res) => {
 
     res.status(200).json({ success: true, count: data.length, data })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch following list' })
   }
 })
@@ -90,7 +90,7 @@ router.get('/stats/:userId', protect, async (req, res) => {
     ])
     res.status(200).json({ success: true, data: { followers: followerCount, following: followingCount } })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch stats' })
   }
 })
