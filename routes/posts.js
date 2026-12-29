@@ -53,7 +53,7 @@ router.post('/', protect, ...uploadFields('media', 'fuask-connect/posts', 5), as
       const members = await GroupMembership.find({ groupId, userId: { $ne: req.user._id } })
         .populate('userId', 'fcmToken')
       const tokens = members.filter(m => m.userId).map(m => m.userId.fcmToken)
-      sendPushToMany(tokens, `New announcement in ${group.name}`, content.trim().slice(0, 100))
+      sendPushToMany(tokens, `New announcement in ${group.name}`, 'Open FUASK Connect to view the new post.')
     }
 
     res.status(201).json({ success: true, data: post })
