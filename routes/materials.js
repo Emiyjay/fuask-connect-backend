@@ -8,6 +8,20 @@ const Group = require('../models/Group')
 const mongoose = require('mongoose')
 const { canShareMaterialToGroup } = require('../utils/materialAccess')
 
+function materialResponse(material, currentUserId) {
+  return {
+    _id: material._id,
+    title: material.title,
+    courseCode: material.courseCode,
+    fileUrl: material.fileUrl,
+    fileType: material.fileType,
+    isPrivate: material.isPrivate,
+    scope: material.scope,
+    createdAt: material.createdAt,
+    isOwner: material.uploaderId?.toString() === currentUserId.toString()
+  }
+}
+
 async function authorizeMaterialUpload(req, res, next) {
   try {
     const shared = req.body.isPrivate === 'false' || req.body.isPrivate === false
@@ -65,7 +79,7 @@ router.post('/upload', protect, authorizeMaterialUpload, ...uploadField('file', 
       groupId: shared && materialScope === 'cohort' ? groupId : null
     })
 
-    res.status(201).json({ success: true, message: 'Material uploaded', data: material })
+    res.status(201).json({ success: true, message: 'Material uploaded', data: materialResponse(material, req.user._id) })
   } catch (error) {
     console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Upload failed' })
@@ -75,7 +89,7 @@ router.post('/upload', protect, authorizeMaterialUpload, ...uploadField('file', 
 router.get('/mine', protect, async (req, res) => {
   try {
     const materials = await Material.find({ uploaderId: req.user._id }).sort({ createdAt: -1 })
-    res.status(200).json({ success: true, count: materials.length, data: materials })
+    res.status(200).json({ success: true, count: materials.length, data: materials.map(item => materialResponse(item, req.user._id)) })
   } catch (error) {
     console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to fetch materials' })
@@ -85,7 +99,7 @@ router.get('/mine', protect, async (req, res) => {
 router.get('/general', protect, async (req, res) => {
   try {
     const materials = await Material.find({ isPrivate: false, scope: 'general' }).sort({ createdAt: -1 })
-    res.status(200).json({ success: true, count: materials.length, data: materials })
+    res.status(200).json({ success: true, count: materials.length, data: materials.map(item => materialResponse(item, req.user._id)) })
   } catch (error) {
     console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to fetch materials' })
@@ -99,7 +113,7 @@ router.get('/group/:groupId', protect, async (req, res) => {
       return res.status(403).json({ success: false, error: 'You do not have access to this group' })
     }
     const materials = await Material.find({ groupId: req.params.groupId, scope: 'cohort', isPrivate: false }).sort({ createdAt: -1 })
-    res.status(200).json({ success: true, count: materials.length, data: materials })
+    res.status(200).json({ success: true, count: materials.length, data: materials.map(item => materialResponse(item, req.user._id)) })
   } catch (error) {
     console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to fetch materials' })
