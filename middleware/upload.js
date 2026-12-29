@@ -89,7 +89,7 @@ function uploadToCloudinary(folder, options = {}) {
       { folder, resource_type: isImage ? 'image' : 'auto' },
       async (error, result) => {
         if (error) {
-          console.error('Cloudinary upload failed:', error.message || error)
+          console.error('Cloudinary upload failed.')
           return res.status(502).json({ success: false, error: 'Image/file upload provider is unavailable. Please try again.' })
         }
         try {
@@ -101,7 +101,7 @@ function uploadToCloudinary(folder, options = {}) {
           req.file.cloudinaryPublicId = result.public_id
           next()
         } catch (verificationError) {
-          console.error('Uploaded image verification failed:', verificationError.message || verificationError)
+          console.error('Uploaded image verification failed.')
           return res.status(502).json({ success: false, error: 'The uploaded image could not be verified as accessible. Please choose another image.' })
         }
       }
@@ -136,7 +136,7 @@ function uploadMultipleToCloudinary(folder) {
       req.uploadedFiles = uploads
       next()
     } catch (error) {
-      console.error('Upload verification failed:', error.message || error)
+      console.error('Upload verification failed.')
       res.status(502).json({ success: false, error: 'One or more uploaded files could not be verified as accessible.' })
     }
   }
