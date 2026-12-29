@@ -53,7 +53,7 @@ function audienceFilter(user) {
 router.get('/', protect, async (req, res) => {
   try {
     const announcements = await Announcement.find(audienceFilter(req.user))
-      .populate('createdBy', 'displayName role')
+      .populate('createdBy', 'displayName role -_id')
       .sort({ createdAt: -1 })
       .limit(30)
 
