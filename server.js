@@ -40,7 +40,7 @@ app.use(globalLimiter)
 
 connectDB()
   .then(() => startNotificationOutboxWorker())
-  .catch(error => { console.error('Backend startup failed:', error); process.exit(1) })
+  .catch(error => { console.error('Backend startup failed:', { errorName: error?.name || 'Error', errorCode: error?.code || undefined }); process.exit(1) })
 
 app.use('/api/auth', require('./routes/auth'))
 app.use('/api/admin', require('./routes/admin'))
@@ -62,7 +62,7 @@ app.get('/', (req, res) => {
   res.json({ success: true, message: 'FUASK Connect Backend Running', version: '1.0.0', university: 'Federal University of Applied Sciences, Kachia' })
 })
 
-app.use((req, res) => res.status(404).json({ success: false, error: `Route ${req.originalUrl} not found` }))
+app.use((req, res) => res.status(404).json({ success: false, error: `Route ${req.path} not found` }))
 
 const PORT = process.env.PORT || 5000
 app.listen(PORT, () => {
