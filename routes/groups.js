@@ -42,7 +42,7 @@ router.get('/mine', protect, async (req, res) => {
 
     res.status(200).json({ success: true, count: groups.length, data: groups })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch groups' })
   }
 })
@@ -52,7 +52,7 @@ router.get('/clubs', protect, async (req, res) => {
     const clubs = await Group.find({ type: 'club', parentGroupId: null }).select('name description createdAt')
     res.status(200).json({ success: true, count: clubs.length, data: clubs })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch clubs' })
   }
 })
@@ -100,7 +100,7 @@ router.post('/', protect, async (req, res) => {
       data: club
     })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to create club' })
   }
 })
@@ -134,7 +134,7 @@ router.post('/course/join', protect, async (req, res) => {
 
     res.status(200).json({ success: true, message: `You joined ${group.name}`, data: group })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to join course group' })
   }
 })
@@ -169,7 +169,7 @@ router.post('/:id/join', protect, async (req, res) => {
 
     res.status(200).json({ success: true, message: `You joined ${group.name}` })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to join club' })
   }
 })
@@ -193,7 +193,7 @@ router.post('/study', protect, async (req, res) => {
 
     res.status(201).json({ success: true, message: 'Study group created! You are the admin.', data: group })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to create study group' })
   }
 })
@@ -236,7 +236,7 @@ router.post('/:id/invite', protect, async (req, res) => {
 
     res.status(200).json({ success: true, message: `${invitedUser.displayName} was added to ${group.name}` })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to invite member' })
   }
 })
@@ -260,7 +260,7 @@ router.delete('/:id/leave', protect, async (req, res) => {
 
     res.status(200).json({ success: true, message: `You left ${group.name}` })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to leave group' })
   }
 })
@@ -337,7 +337,7 @@ router.post('/assignment/generate', protect, canGenerateGroups, async (req, res)
       data: createdGroups
     })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to generate assignment groups' })
   }
 })
@@ -361,7 +361,7 @@ router.get('/:id', protect, async (req, res) => {
       data: { ...group.toObject(), yourRole: membership ? membership.role : (isCreator ? 'creator' : null) }
     })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch group' })
   }
 })
@@ -396,7 +396,7 @@ router.get('/:id/members', protect, async (req, res) => {
 
     res.status(200).json({ success: true, count: data.length, data })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch members' })
   }
 })
