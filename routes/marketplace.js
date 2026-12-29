@@ -45,7 +45,7 @@ router.post('/businesses', protect, ...uploadField('image', 'fuask-connect/busin
       data: business
     })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to submit business' })
   }
 })
@@ -69,7 +69,7 @@ router.get('/businesses', protect, async (req, res) => {
 
     res.status(200).json({ success: true, count: data.length, data })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch businesses' })
   }
 })
@@ -82,7 +82,7 @@ router.get('/businesses/admin/pending', protect, canVerifyBusiness, async (req, 
 
     res.status(200).json({ success: true, count: pending.length, data: pending })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch pending businesses' })
   }
 })
@@ -109,7 +109,7 @@ router.patch('/businesses/:id/verify', protect, canVerifyBusiness, async (req, r
 
     res.status(200).json({ success: true, message: 'Business ' + decision, data: business })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to verify business' })
   }
 })
@@ -148,7 +148,7 @@ router.patch('/businesses/:id/feature', protect, canManagePromotion, async (req,
       data: business
     })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to update marketplace promotion' })
   }
 })
@@ -172,7 +172,7 @@ router.get('/businesses/:id', protect, async (req, res) => {
 
     res.status(200).json({ success: true, data: item })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch business' })
   }
 })
