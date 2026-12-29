@@ -30,7 +30,7 @@ router.get('/:id', protect, canViewDirectory, async (req, res) => {
       _id: req.params.id,
       role: 'student',
       ...buildScope(req.user)
-    }).select('displayName matricNumber department faculty facultyCode deptCode level enrollmentYear programDuration accountStatus isVerified createdAt lastActive')
+    }).select('displayName matricNumber department faculty facultyCode deptCode level enrollmentYear programDuration accountStatus')
 
     if (!student) {
       return res.status(404).json({ success: false, error: 'Student not found in your administrative scope' })
@@ -50,9 +50,6 @@ router.get('/:id', protect, canViewDirectory, async (req, res) => {
         enrollmentYear: student.enrollmentYear,
         programDuration: student.programDuration,
         accountStatus: student.accountStatus,
-        isVerified: student.isVerified,
-        createdAt: student.createdAt,
-        lastActive: student.lastActive
       }
     })
   } catch (error) {
@@ -107,7 +104,7 @@ router.get('/', protect, canViewDirectory, async (req, res) => {
     }
 
     const students = await User.find(filter)
-      .select('displayName matricNumber department faculty facultyCode deptCode level enrollmentYear accountStatus isVerified createdAt')
+      .select('displayName matricNumber department faculty facultyCode deptCode level enrollmentYear accountStatus')
       .sort({ displayName: 1 })
       .limit(100)
 
@@ -121,8 +118,6 @@ router.get('/', protect, canViewDirectory, async (req, res) => {
       level: student.level,
       enrollmentYear: student.enrollmentYear,
       accountStatus: student.accountStatus,
-      isVerified: student.isVerified,
-      createdAt: student.createdAt
     }))
 
     res.json({ success: true, data, meta: { count: data.length, scope: req.user.role } })
