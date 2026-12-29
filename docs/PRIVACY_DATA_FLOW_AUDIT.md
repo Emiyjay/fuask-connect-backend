@@ -68,11 +68,11 @@ Remaining logs should continue to be checked whenever new integrations are intro
 Implemented:
 - `GET /api/auth/me` returns a narrow profile projection instead of the full Mongoose document.
 - User JSON serialization removes authentication internals and the FCM token.
-- Existing student-directory and messaging-directory queries use explicit selected fields.
+- Existing student-directory and messaging-directory queries use explicit selected fields. Student directory responses omit activity timestamps and verification timestamps; material responses expose a per-request ownership flag instead of uploader IDs; marketplace responses use an allowlisted business DTO.
 - Push payloads no longer include direct-message sender names or group-post content.
 
 Residual review:
-- Some resource endpoints still return Mongoose resource documents (for example business listings, materials, lost-and-found records, posts, comments, groups and timetable records). Their resource IDs and operational metadata may be needed by the UI, but each endpoint should be converted to a role-aware DTO before production privacy sign-off.
+- Some resource endpoints still return Mongoose resource documents (notably lost-and-found records, posts, comments, groups, announcements and timetable records). Their resource IDs and operational metadata may be needed by the UI, but each endpoint should be converted to a role-aware DTO before production privacy sign-off.
 - Administrative report and audit endpoints intentionally expose selected identity details to authorised reviewers. Their access scope and purpose must remain restricted and audited.
 - Public marketplace contact numbers are disclosed to signed-in users. Listing owners should be clearly informed before publishing.
 
@@ -83,8 +83,9 @@ The new `DELETE /api/auth/account` endpoint requires an authenticated session, t
 - reports where the user is reporter, reported person or reviewer;
 - group memberships, follows and blocks;
 - lost-and-found items, business listings and uploaded learning materials;
-- timetable documents and timetable/exam/announcement records created by the account;
-- notifications and audit records attributed to the account.
+- notifications and reports involving the account;
+- audit records attributed to the account are anonymised by clearing actor, target and metadata fields while retaining non-identifying action/time information;
+- timetable documents and timetable/exam/announcement records are retained, but their uploader/creator references are cleared.
 
 Groups created by the account are retained with their creator reference cleared. The account and MongoDB records are deleted in a database transaction. Cloudinary deletion is attempted for associated uploaded assets after the database transaction. If an asset URL cannot be resolved or provider deletion fails, the API reports a pending-cleanup count; administrator follow-up is required. Backups and provider-side retention are not instantly erased by this endpoint.
 
@@ -94,7 +95,7 @@ Groups created by the account are retained with their creator reference cleared.
 2. Move web JWT authentication to HttpOnly, Secure, SameSite cookies and add CSRF protections; sessionStorage remains JavaScript-readable.
 3. Complete response DTO/field allowlist review for all resource endpoints and verify that role-scoped endpoints reveal only necessary fields.
 4. Confirm Cloudinary deletion behaviour for image/raw resources and add retryable cleanup tracking rather than relying solely on a synchronous best-effort call.
-5. Define an approved retention policy for audit events, reports, messages, uploaded files and backups. Account deletion currently deletes user-attributed audit records; institutional/legal retention requirements may require a different anonymisation policy.
+5. Define an approved retention policy for audit events, reports, messages, uploaded files and backups. Account deletion currently anonymises user-attributed audit records; institutional/legal retention requirements must confirm this treatment.
 6. Review Render, Vercel, MongoDB, Resend, Cloudinary and Firebase provider settings, data-region, retention, access controls and data-processing terms.
 7. Add integration tests for account deletion and provider asset cleanup using a replica-set test database; verify that partial provider failures are surfaced without restoring the deleted account.
 
