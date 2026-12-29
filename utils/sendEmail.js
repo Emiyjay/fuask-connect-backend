@@ -67,11 +67,11 @@ async function sendOTPEmail(toEmail, otp, displayName, purpose = 'verification')
     if (!response.ok) {
       console.error('Resend email API rejected the request', {
         status: response.status,
-        error: result.message || result.name || 'Unknown Resend API error'
+        errorName: result.name || 'ResendApiError'
       })
 
       throw new Error(
-        result.message || `Resend API request failed with status ${response.status}`
+        `Resend API request failed with status ${response.status}`
       )
     }
 
@@ -82,7 +82,7 @@ async function sendOTPEmail(toEmail, otp, displayName, purpose = 'verification')
     return result
   } catch (error) {
     console.error('OTP email delivery failed', {
-      error: error.message || 'Unknown email delivery error'
+      errorName: error?.name || 'Error'
     })
 
     throw new Error('OTP email delivery failed')
