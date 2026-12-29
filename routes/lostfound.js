@@ -28,7 +28,7 @@ router.post('/', protect, ...uploadField('image', 'fuask-connect/lostfound', { i
 
     res.status(201).json({ success: true, message: 'Item posted', data: item })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to post item' })
   }
 })
@@ -46,7 +46,7 @@ router.get('/', protect, async (req, res) => {
 
     res.status(200).json({ success: true, count: items.length, data: items })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch items' })
   }
 })
@@ -60,7 +60,7 @@ router.get('/:id', protect, async (req, res) => {
     }
     res.status(200).json({ success: true, data: item })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to fetch item' })
   }
 })
@@ -80,7 +80,7 @@ router.patch('/:id/resolve', protect, async (req, res) => {
 
     res.status(200).json({ success: true, message: 'Marked as resolved', data: item })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to update item' })
   }
 })
@@ -98,7 +98,7 @@ router.delete('/:id', protect, async (req, res) => {
     await LostFoundItem.deleteOne({ _id: item._id })
     res.status(200).json({ success: true, message: 'Post deleted' })
   } catch (error) {
-    console.error(error)
+    console.error('Request failed', { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     res.status(500).json({ success: false, error: 'Failed to delete item' })
   }
 })
