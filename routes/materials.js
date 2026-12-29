@@ -30,7 +30,7 @@ async function authorizeMaterialUpload(req, res, next) {
 
     next()
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Could not verify cohort material permissions' })
   }
 }
@@ -67,7 +67,7 @@ router.post('/upload', protect, authorizeMaterialUpload, ...uploadField('file', 
 
     res.status(201).json({ success: true, message: 'Material uploaded', data: material })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Upload failed' })
   }
 })
@@ -77,7 +77,7 @@ router.get('/mine', protect, async (req, res) => {
     const materials = await Material.find({ uploaderId: req.user._id }).sort({ createdAt: -1 })
     res.status(200).json({ success: true, count: materials.length, data: materials })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to fetch materials' })
   }
 })
@@ -87,7 +87,7 @@ router.get('/general', protect, async (req, res) => {
     const materials = await Material.find({ isPrivate: false, scope: 'general' }).sort({ createdAt: -1 })
     res.status(200).json({ success: true, count: materials.length, data: materials })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to fetch materials' })
   }
 })
@@ -101,7 +101,7 @@ router.get('/group/:groupId', protect, async (req, res) => {
     const materials = await Material.find({ groupId: req.params.groupId, scope: 'cohort', isPrivate: false }).sort({ createdAt: -1 })
     res.status(200).json({ success: true, count: materials.length, data: materials })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to fetch materials' })
   }
 })
@@ -118,7 +118,7 @@ router.delete('/:id', protect, async (req, res) => {
     await Material.deleteOne({ _id: material._id })
     res.status(200).json({ success: true, message: 'Material deleted' })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to fetch materials' })
   }
 })

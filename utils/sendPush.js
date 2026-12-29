@@ -5,7 +5,7 @@ async function sendPushNotification(fcmToken, title, body, data = {}) {
   try {
     return await messaging.send({ token: fcmToken, notification: { title, body }, data })
   } catch (error) {
-    console.error('Push notification failed:', error.message)
+    console.error('Push notification failed.')
     return null
   }
 }
@@ -16,7 +16,7 @@ async function sendPushToMany(fcmTokens, title, body, data = {}) {
   try {
     return await messaging.sendEachForMulticast({ tokens: validTokens, notification: { title, body }, data })
   } catch (error) {
-    console.error('Bulk push notification failed:', error.message)
+    console.error('Bulk push notification failed.')
     return null
   }
 }

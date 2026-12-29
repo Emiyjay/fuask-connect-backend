@@ -58,7 +58,7 @@ router.post('/', protect, ...uploadFields('media', 'fuask-connect/posts', 5), as
 
     res.status(201).json({ success: true, data: post })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to create post' })
   }
 })
@@ -98,7 +98,7 @@ router.get('/group/:groupId', protect, async (req, res) => {
 
     res.status(200).json({ success: true, page, limit, total, totalPages: Math.ceil(total / limit), data })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to fetch posts' })
   }
 })
@@ -129,7 +129,7 @@ router.get('/:id', protect, async (req, res) => {
       }
     })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to fetch post' })
   }
 })
@@ -156,7 +156,7 @@ router.delete('/:id', protect, async (req, res) => {
 
     res.status(200).json({ success: true, message: 'Post deleted' })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to delete post' })
   }
 })
@@ -178,7 +178,7 @@ router.patch('/:id/pin', protect, async (req, res) => {
 
     res.status(200).json({ success: true, message: post.isPinned ? 'Post pinned' : 'Post unpinned', data: post })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to update post' })
   }
 })
@@ -205,7 +205,7 @@ router.post('/:id/like', protect, async (req, res) => {
 
     res.status(200).json({ success: true, liked: !alreadyLiked, likeCount: post.likes.length })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to like post' })
   }
 })
@@ -232,7 +232,7 @@ router.post('/:id/comments', protect, async (req, res) => {
 
     res.status(201).json({ success: true, data: comment })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to add comment' })
   }
 })
@@ -263,7 +263,7 @@ router.get('/:id/comments', protect, async (req, res) => {
 
     res.status(200).json({ success: true, page, limit, total, totalPages: Math.ceil(total / limit), data: comments })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to fetch comments' })
   }
 })
@@ -287,7 +287,7 @@ router.delete('/comments/:commentId', protect, async (req, res) => {
 
     res.status(200).json({ success: true, message: 'Comment deleted' })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to delete comment' })
   }
 })

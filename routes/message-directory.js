@@ -22,7 +22,7 @@ router.get('/search', protect, async (req, res) => {
     }).select('displayName department faculty role publicKey').limit(20)
     res.json({ success: true, count: users.length, data: users })
   } catch (error) {
-    console.error(error)
+    console.error('Internal operation failed')
     res.status(500).json({ success: false, error: 'Failed to search users' })
   }
 })

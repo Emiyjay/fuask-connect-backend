@@ -32,15 +32,15 @@ function createNotificationRouter({ NotificationModel = Notification, protectMid
       const data = hasMore ? notifications.slice(0, limit) : notifications
       const lastItem = data[data.length - 1]
       res.json({ success: true, data, pagination: { limit, hasMore, nextBefore: hasMore ? lastItem.createdAt.toISOString() : null, nextBeforeId: hasMore ? String(lastItem._id) : null } })
-    } catch (error) { console.error('Notification inbox error:', error); res.status(500).json({ success: false, error: 'Failed to load notifications' }) }
+    } catch (error) { console.error('Internal operation failed'); res.status(500).json({ success: false, error: 'Failed to load notifications' }) }
   })
   router.get('/unread-count', async (req, res) => {
     try { const count = await NotificationModel.countDocuments({ recipient: req.user._id, readAt: null }); res.json({ success: true, count }) }
-    catch (error) { console.error('Notification unread-count error:', error); res.status(500).json({ success: false, error: 'Failed to load unread notification count' }) }
+    catch (error) { console.error('Internal operation failed'); res.status(500).json({ success: false, error: 'Failed to load unread notification count' }) }
   })
   router.patch('/read-all', async (req, res) => {
     try { const result = await NotificationModel.updateMany({ recipient: req.user._id, readAt: null }, { $set: { readAt: new Date() } }); res.json({ success: true, modifiedCount: result.modifiedCount }) }
-    catch (error) { console.error('Notification mark-all-read error:', error); res.status(500).json({ success: false, error: 'Failed to mark notifications as read' }) }
+    catch (error) { console.error('Internal operation failed'); res.status(500).json({ success: false, error: 'Failed to mark notifications as read' }) }
   })
   router.patch('/:id/read', async (req, res) => {
     try {
@@ -48,7 +48,7 @@ function createNotificationRouter({ NotificationModel = Notification, protectMid
       const notification = await NotificationModel.findOneAndUpdate({ _id: req.params.id, recipient: req.user._id }, { $set: { readAt: new Date() } }, { new: true }).select('category priority title body actionPath sourceType sourceId readAt createdAt')
       if (!notification) return res.status(404).json({ success: false, error: 'Notification not found' })
       res.json({ success: true, data: notification })
-    } catch (error) { console.error('Notification mark-read error:', error); res.status(500).json({ success: false, error: 'Failed to mark notification as read' }) }
+    } catch (error) { console.error('Internal operation failed'); res.status(500).json({ success: false, error: 'Failed to mark notification as read' }) }
   })
   return router
 }
