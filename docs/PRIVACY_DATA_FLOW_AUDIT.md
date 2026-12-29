@@ -68,11 +68,11 @@ Remaining logs should continue to be checked whenever new integrations are intro
 Implemented:
 - `GET /api/auth/me` returns a narrow profile projection instead of the full Mongoose document.
 - User JSON serialization removes authentication internals and the FCM token.
-- Existing student-directory and messaging-directory queries use explicit selected fields. Student directory responses omit activity timestamps and verification timestamps; material responses expose a per-request ownership flag instead of uploader IDs; marketplace responses use an allowlisted business DTO.
+- Existing student-directory and messaging-directory queries use explicit selected fields. Student directory responses omit activity timestamps and verification timestamps; material responses expose a per-request ownership flag instead of uploader IDs; marketplace and lost-and-found responses use allowlisted DTOs; unnecessary nested user IDs are omitted from administrative, announcement and report populations.
 - Push payloads no longer include direct-message sender names or group-post content.
 
 Residual review:
-- Some resource endpoints still return Mongoose resource documents (notably lost-and-found records, posts, comments, groups, announcements and timetable records). Their resource IDs and operational metadata may be needed by the UI, but each endpoint should be converted to a role-aware DTO before production privacy sign-off.
+- Some resource endpoints still return Mongoose resource documents (notably posts, comments, groups, announcements and timetable records). Their resource IDs and operational metadata may be needed by the UI, but each endpoint should be converted to a role-aware DTO before production privacy sign-off. Post author IDs are currently retained because the feed uses them to initiate direct messages; this should eventually be replaced by a dedicated public user identifier.
 - Administrative report and audit endpoints intentionally expose selected identity details to authorised reviewers. Their access scope and purpose must remain restricted and audited.
 - Public marketplace contact numbers are disclosed to signed-in users. Listing owners should be clearly informed before publishing.
 
