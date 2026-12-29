@@ -86,7 +86,7 @@ function createNotificationOutboxWorker({
           }
         }
       )
-      logger.error('Notification outbox delivery failed:', job.eventKey, error.message || error)
+      logger.error('Notification outbox delivery failed:', job.eventKey, { errorName: error?.name || 'Error', errorCode: error?.code || undefined })
     }
     return true
   }
