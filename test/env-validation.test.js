@@ -7,7 +7,7 @@ const valid = {
   MONGODB_URI: 'mongodb+srv://fuask_user:strong-password@cluster.example.mongodb.net/fuask',
   JWT_SECRET: 'a-unique-production-signing-secret-with-32-plus-characters',
   RESEND_API_KEY: 're_test_key',
-  EMAIL_FROM: 'FUASK Connect <noreply@example.com>',
+  EMAIL_FROM: 'FUASK Connect <noreply@fuask.edu.ng>',
   CLOUDINARY_CLOUD_NAME: 'fuask',
   CLOUDINARY_API_KEY: '123456789',
   CLOUDINARY_API_SECRET: 'cloudinary-test-secret',
