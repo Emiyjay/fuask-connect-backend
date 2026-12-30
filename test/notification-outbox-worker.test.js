@@ -78,7 +78,7 @@ test('worker schedules a failed delivery for retry with bounded backoff', async 
   const retry = harness.updates.find(item => item.operation === 'updateOne')
   assert.equal(retry.update.$set.status, 'pending')
   assert.equal(retry.update.$set.nextAttemptAt.toISOString(), '2026-12-26T12:00:10.000Z')
-  assert.equal(retry.update.$set.lastError, 'temporary provider failure')
+  assert.equal(retry.update.$set.lastError, 'Notification delivery failed')
   assert.equal(harness.errors.length, 1)
 })
 
