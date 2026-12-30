@@ -89,7 +89,7 @@ test('account deletion removes authored content and references retained by other
       targetPost ? Post.deleteOne({ _id: targetPost._id }) : Promise.resolve(),
       otherPost ? Post.deleteOne({ _id: otherPost._id }) : Promise.resolve(),
       Business.deleteMany({ name: 'Retained test business ' + suffix }),
-      User.deleteMany({ email: emailPattern })
+      Promise.resolve()
     ])
     await mongoose.disconnect()
   }
