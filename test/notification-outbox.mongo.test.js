@@ -151,7 +151,7 @@ test('MongoDB worker retries failed delivery and recovers stale processing locks
     let retryJob = await NotificationOutbox.findOne({ eventKey: retryKey }).lean()
     assert.equal(retryJob.status, 'pending')
     assert.equal(retryJob.attempts, 1)
-    assert.equal(retryJob.lastError, 'temporary integration failure')
+    assert.equal(retryJob.lastError, 'Notification delivery failed')
     assert.equal(retryJob.nextAttemptAt.getTime(), fixedNow.getTime() + 5000)
 
     await NotificationOutbox.updateOne(
