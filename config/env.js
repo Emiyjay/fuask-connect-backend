@@ -14,7 +14,7 @@ function validateEnv(env = process.env) {
     throw new Error(`Missing required environment variables: ${missing.join(', ')}`)
   }
 
-  const placeholderValue = REQUIRED_ENV.find(name => /replace_with|example\\.com|your[_ -]?(api|key|secret|cloud|domain)/i.test(String(env[name] || '')))
+  const placeholderValue = REQUIRED_ENV.find(name => /replace_with|example\.com|your[_ -]?(api|key|secret|cloud|domain)/i.test(String(env[name] || '')))
   if (placeholderValue) {
     throw new Error(`${placeholderValue} must be replaced with a real configured value.`)
   }
