@@ -101,3 +101,25 @@ Groups created by the account are retained with their creator reference cleared.
 7. Add integration tests for account deletion and provider asset cleanup using a replica-set test database; verify that partial provider failures are surfaced without restoring the deleted account.
 
 This is a source-code audit and remediation record, not a legal compliance certification or a claim that provider-side copies and backups have already been purged.
+
+
+## 9. Runtime configuration and transport safeguards
+
+The backend validates required configuration before loading route modules or opening the HTTP listener. Startup fails with the names of missing variables when any required value is absent:
+
+- MONGODB_URI
+- JWT_SECRET (minimum 32 characters; placeholder values rejected)
+- RESEND_API_KEY and EMAIL_FROM
+- CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET
+
+FIREBASE_SERVICE_ACCOUNT is optional; when absent, push notifications are disabled with a configuration warning. PORT defaults to 5000 and JWT_EXPIRES_IN defaults to 7d. Development may use http://localhost:8081 as the CORS fallback. Production must explicitly set ALLOWED_ORIGINS to exact HTTPS origins; wildcard origins and a missing production allowlist are rejected. DEBUG defaults to off and is rejected when enabled in production.
+
+Production database connections explicitly enable TLS. Production startup also rejects local database hosts and MongoDB URLs without username/password credentials. The application cannot verify MongoDB Atlas network-access rules or whether a database port is publicly reachable; those controls must be confirmed in the database provider console. Restrict ingress to the backend provider's required egress addresses where supported, keep database authentication enabled, and do not expose a database port publicly.
+
+Helmet is configured for X-Content-Type-Options: nosniff, X-Frame-Options: DENY, one-year HSTS, and a Content Security Policy with scripts restricted to 'self'. CORS permits the configured frontend origins and requests without an Origin header for native/server clients; browser origins outside the allowlist are rejected.
+
+Authentication route limits are independent per endpoint and IP: login and OTP verification are limited to five attempts per minute; password-reset request and OTP resend are limited to three per hour; registration is limited to five per hour; and reset-password submission is limited to five per minute. A broader API limiter remains in place.
+
+Every request receives an X-Correlation-ID. JSON error responses include the same correlation ID; server errors are replaced with a generic message. Unhandled exception details are written only to server-side logs. Route-level catches continue to return generic messages, and the response middleware prevents their 500 response bodies from leaking internal details.
+
+The source review covered backend route and utility modules and selected frontend application/authentication modules. No test/debug/backdoor/seed endpoint or TODO/FIXME marker was found in the inspected route and utility files. This source review does not prove provider-side database ingress, production environment values, or all deployment logs are correctly configured.
