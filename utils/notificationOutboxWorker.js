@@ -118,7 +118,7 @@ function startNotificationOutboxWorker() {
   timer = setInterval(defaultWorker.tick, POLL_INTERVAL_MS)
   timer.unref?.()
   defaultWorker.tick()
-  console.log('Notification outbox worker started')
+  console.info('Notification outbox worker started')
 }
 
 module.exports = {
