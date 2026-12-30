@@ -63,6 +63,8 @@ async function deleteUserData(userId) {
     await session.withTransaction(async () => {
       await Comment.deleteMany({ $or: [{ authorId: id }, { postId: { $in: postIds } }] }).session(session)
       await Post.deleteMany({ authorId: id }).session(session)
+      // Remove the deleted account from reactions on posts owned by other users.
+      await Post.updateMany({ likes: id }, { $pull: { likes: id } }).session(session)
       await Message.deleteMany({ $or: [{ senderId: id }, { receiverId: id }] }).session(session)
       await Notification.deleteMany({ recipient: id }).session(session)
       await Report.deleteMany({ $or: [{ reporterId: id }, { reportedUserid: id }, { reviewedBy: id }] }).session(session)
@@ -71,6 +73,8 @@ async function deleteUserData(userId) {
       await Block.deleteMany({ $or: [{ blockerId: id }, { blockedUserId: id }] }).session(session)
       await LostFoundItem.deleteMany({ reporterId: id }).session(session)
       await Business.deleteMany({ submittedBy: id }).session(session)
+      // Preserve businesses verified by this account without retaining its user reference.
+      await Business.updateMany({ verifiedBy: id }, { $set: { verifiedBy: null } }).session(session)
       await Material.deleteMany({ uploaderId: id }).session(session)
       await TimetableDocument.updateMany({ uploadedBy: id }, { $set: { uploadedBy: null } }).session(session)
       await Timetable.updateMany({ createdBy: id }, { $set: { createdBy: null } }).session(session)
