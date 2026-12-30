@@ -14,7 +14,7 @@ if (!serviceAccountJson) {
     const app = initializeApp({ credential: cert(serviceAccount) })
     messaging = getMessaging(app)
     initialized = true
-    console.log('Firebase Admin initialized; push notifications are active.')
+    console.info('Firebase Admin initialized; push notifications are active.')
   } catch {
     // Do not log credential material or provider error details.
     console.error('Firebase Admin initialization failed; check server-side configuration.')
