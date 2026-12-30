@@ -14,6 +14,11 @@ function validateEnv(env = process.env) {
     throw new Error(`Missing required environment variables: ${missing.join(', ')}`)
   }
 
+  const placeholderValue = REQUIRED_ENV.find(name => /replace_with|example\\.com|your[_ -]?(api|key|secret|cloud|domain)/i.test(String(env[name] || '')))
+  if (placeholderValue) {
+    throw new Error(`${placeholderValue} must be replaced with a real configured value.`)
+  }
+
   if (String(env.JWT_SECRET).trim().length < 32) {
     throw new Error('JWT_SECRET must contain at least 32 characters.')
   }
