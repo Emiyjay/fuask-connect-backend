@@ -10,8 +10,7 @@ function createAuthLimiter(windowMs, limit, message) {
   })
 }
 
-// Each limiter has its own counter so activity on one auth route does not
-// consume the allowance for another route.
+// Separate counters prevent attempts on one endpoint from consuming another endpoint's allowance.
 const registrationLimiter = createAuthLimiter(
   60 * 60 * 1000,
   5,
@@ -19,33 +18,33 @@ const registrationLimiter = createAuthLimiter(
 )
 
 const loginLimiter = createAuthLimiter(
-  15 * 60 * 1000,
-  10,
-  'Too many login attempts. Please wait 15 minutes and try again.'
+  60 * 1000,
+  5,
+  'Too many login attempts. Please wait one minute and try again.'
 )
 
 const verificationLimiter = createAuthLimiter(
-  15 * 60 * 1000,
-  10,
-  'Too many verification attempts. Please wait 15 minutes and try again.'
+  60 * 1000,
+  5,
+  'Too many verification attempts. Please wait one minute and try again.'
 )
 
 const resendOtpLimiter = createAuthLimiter(
-  15 * 60 * 1000,
+  60 * 60 * 1000,
   3,
-  'Too many code requests. Please wait 15 minutes before requesting another.'
+  'Too many code requests. Please wait one hour before requesting another.'
 )
 
 const forgotPasswordLimiter = createAuthLimiter(
-  15 * 60 * 1000,
+  60 * 60 * 1000,
   3,
-  'Too many password-reset requests. Please wait 15 minutes and try again.'
+  'Too many password-reset requests. Please wait one hour and try again.'
 )
 
 const resetPasswordLimiter = createAuthLimiter(
-  15 * 60 * 1000,
-  10,
-  'Too many password-reset attempts. Please wait 15 minutes and try again.'
+  60 * 1000,
+  5,
+  'Too many password-reset attempts. Please wait one minute and try again.'
 )
 
 module.exports = {
