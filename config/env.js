@@ -23,6 +23,9 @@ function validateEnv(env = process.env) {
   }
 
   const isProduction = env.NODE_ENV === 'production'
+  if (isProduction && String(env.DEBUG || '').toLowerCase() === 'true') {
+    throw new Error('DEBUG mode must remain disabled in production.')
+  }
   const allowedOrigins = String(env.ALLOWED_ORIGINS || (isProduction ? '' : 'http://localhost:8081'))
     .split(',')
     .map(value => value.trim())
@@ -67,6 +70,7 @@ function validateEnv(env = process.env) {
 
   return {
     isProduction,
+    debugEnabled: !isProduction && String(env.DEBUG || '').toLowerCase() === 'true',
     port: Number(env.PORT || 5000),
     jwtExpiresIn: env.JWT_EXPIRES_IN || '7d',
     allowedOrigins
