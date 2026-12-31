@@ -9,6 +9,7 @@ const Report = require('../models/Report')
 const Block = require('../models/Block')
 const { protect } = require('../middleware/auth')
 const { sendPushNotification } = require('../utils/sendPush')
+const { isValidNaClPublicKey } = require('../utils/validatePublicKey')
 
 const messageLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -34,12 +35,15 @@ router.put('/public-key', protect, async (req, res) => {
   try {
     const { publicKey } = req.body
 
-    if (typeof publicKey !== 'string' || !publicKey.trim()) {
-      return res.status(400).json({ success: false, error: 'publicKey is required' })
+    if (!isValidNaClPublicKey(publicKey)) {
+      return res.status(400).json({
+        success: false,
+        error: 'publicKey must be a valid 32-byte base64-encoded NaCl public key'
+      })
     }
 
     await User.findByIdAndUpdate(req.user._id, {
-      publicKey: publicKey.trim()
+      $set: { publicKey }
     })
 
     res.status(200).json({ success: true, message: 'Public key saved' })
@@ -59,10 +63,10 @@ router.get('/public-key/:userId', protect, async (req, res) => {
 
     const user = await User.findById(userId).select('publicKey displayName')
 
-    if (!user || !user.publicKey) {
+    if (!user || !isValidNaClPublicKey(user.publicKey)) {
       return res.status(404).json({
         success: false,
-        error: 'This user has no public key registered yet'
+        error: 'This user has no valid public key registered yet'
       })
     }
 
