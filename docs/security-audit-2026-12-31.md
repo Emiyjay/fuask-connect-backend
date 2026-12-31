@@ -61,15 +61,15 @@ The route accepts a user-supplied course code, creates a public course group whe
 
 **Severity:** Medium  
 **Confidence:** Confirmed input-validation gap  
-**Status in this branch:** Input validation implemented; runtime route tests and CI pending.
+**Status in this branch:** Input validation and no-silent-replacement guard implemented; runtime route tests and CI pending.
 
 The authenticated public-key registration endpoint previously accepted any non-empty string. The public-key lookup endpoint could then return malformed key material to clients. This can cause client-side decoding or cryptographic operations to fail and allows invalid key records to be persisted.
 
-**Change:** Registration now accepts only canonical standard-base64 values that decode to exactly 32 bytes, the public-key length required by `tweetnacl.box`. Lookup also withholds malformed legacy records instead of returning them to clients. The validation is isolated in `utils/validatePublicKey.js`.
+**Change:** Registration now accepts only canonical standard-base64 values that decode to exactly 32 bytes, the public-key length required by `tweetnacl.box`. Lookup also withholds malformed legacy records instead of returning them to clients. The validation is isolated in `utils/validatePublicKey.js`. Registration is now atomic and idempotent for the same key: it can initialize a missing key or re-submit the already registered key, but returns HTTP 409 if a different key is already registered. This prevents ordinary login/session restoration from silently replacing an established messaging identity.
 
-**Regression coverage:** `test/public-key-validation.test.js` covers a valid 32-byte key and rejects missing, malformed, non-canonical, and wrong-length values.
+**Regression coverage:** `test/public-key-validation.test.js` covers a valid 32-byte key and rejects missing, malformed, non-canonical, and wrong-length values. `test/public-key-registration.test.js` checks the atomic empty-or-same-key update condition and the conflict path.
 
-**Remaining limitation:** This validates key encoding and length, not key ownership or authenticity. The endpoint still permits an authenticated user to replace their own registered key, and the current schema stores only one key per account. Account-bound private-key storage, key rotation, and historical-message recovery require a coordinated lifecycle design; this change does not claim to solve those issues.
+**Remaining limitation:** This validates key encoding and prevents silent replacement, but does not establish cryptographic ownership or authenticity. The current schema stores only one key per account. Account-bound private-key storage, explicit key rotation, and historical-message recovery require a coordinated lifecycle design; this change does not claim to solve those issues. Existing clients with a local key that differs from the server key will receive HTTP 409 and need a safe recovery/migration flow rather than having either key overwritten.
 
 ## Positive controls observed
 
