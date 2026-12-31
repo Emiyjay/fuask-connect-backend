@@ -10,6 +10,7 @@ const Block = require('../models/Block')
 const { protect } = require('../middleware/auth')
 const { sendPushNotification } = require('../utils/sendPush')
 const { isValidNaClPublicKey } = require('../utils/validatePublicKey')
+const { registerPublicKey } = require('../utils/registerPublicKey')
 
 const messageLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -42,9 +43,14 @@ router.put('/public-key', protect, async (req, res) => {
       })
     }
 
-    await User.findByIdAndUpdate(req.user._id, {
-      $set: { publicKey }
-    })
+    const registered = await registerPublicKey(User, req.user._id, publicKey)
+
+    if (!registered) {
+      return res.status(409).json({
+        success: false,
+        error: 'A different messaging key is already registered. Key replacement requires an explicit recovery process.'
+      })
+    }
 
     res.status(200).json({ success: true, message: 'Public key saved' })
   } catch (error) {
