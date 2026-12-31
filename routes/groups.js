@@ -5,6 +5,12 @@ const Group = require('../models/Group')
 const GroupMembership = require('../models/GroupMembership')
 const User = require('../models/User')
 const { protect } = require('../middleware/auth')
+const {
+  ASSIGNMENT_GROUP_LIMIT,
+  validateAssignmentRequest,
+  canManageAssignmentSource,
+  normalizeCourseCode
+} = require('../utils/assignmentGroupPolicy')
 
 function shuffle(array) {
   const arr = [...array]
@@ -269,23 +275,26 @@ router.post('/assignment/generate', protect, canGenerateGroups, async (req, res)
   try {
     const { courseCode, sourceGroupId, mode, value, title } = req.body
 
-    if (!courseCode || !sourceGroupId || !mode || !value) {
-      return res.status(400).json({
-        success: false,
-        error: 'courseCode, sourceGroupId, mode ("size" or "count"), and value are required'
-      })
-    }
-    if (!['size', 'count'].includes(mode)) {
-      return res.status(400).json({ success: false, error: 'mode must be "size" or "count"' })
-    }
+    const validationError = validateAssignmentRequest({ courseCode, sourceGroupId, mode, value })
+    if (validationError) return res.status(400).json({ success: false, error: validationError })
+    const cleanedCourseCode = normalizeCourseCode(courseCode)
 
     const sourceGroup = await Group.findById(sourceGroupId)
     if (!sourceGroup) {
       return res.status(404).json({ success: false, error: 'Source group not found' })
     }
 
-    const memberships = await GroupMembership.find({ groupId: sourceGroupId }).populate('userId', 'displayName')
-    const students = memberships.filter(m => m.userId).map(m => m.userId)
+    if (sourceGroup.type !== 'course' || normalizeCourseCode(sourceGroup.courseCode) !== cleanedCourseCode) {
+      return res.status(400).json({ success: false, error: 'The course code must match a course source group' })
+    }
+
+    const sourceMembership = await GroupMembership.findOne({ groupId: sourceGroup._id, userId: req.user._id })
+    if (!canManageAssignmentSource(req.user, sourceGroup, sourceMembership)) {
+      return res.status(403).json({ success: false, error: 'You are not authorized to manage assignments for this course group' })
+    }
+
+    const memberships = await GroupMembership.find({ groupId: sourceGroupId }).populate('userId', 'displayName role')
+    const students = memberships.filter(m => m.userId && m.userId.role === 'student').map(m => m.userId)
 
     if (students.length === 0) {
       return res.status(400).json({ success: false, error: 'Source group has no members to assign' })
@@ -300,6 +309,9 @@ router.post('/assignment/generate', protect, canGenerateGroups, async (req, res)
       numberOfGroups = value
     }
     if (numberOfGroups < 1) numberOfGroups = 1
+    if (numberOfGroups > ASSIGNMENT_GROUP_LIMIT || numberOfGroups > shuffled.length) {
+      return res.status(400).json({ success: false, error: 'Requested group count exceeds the allowed limit or available members' })
+    }
 
     const buckets = Array.from({ length: numberOfGroups }, () => [])
     shuffled.forEach((student, index) => {
@@ -313,8 +325,8 @@ router.post('/assignment/generate', protect, canGenerateGroups, async (req, res)
 
       const group = await Group.create({
         type: 'assignment',
-        name: `${courseCode} � Group ${i + 1}`,
-        courseCode,
+        name: `${cleanedCourseCode} - Group ${i + 1}`,
+        courseCode: cleanedCourseCode,
         createdBy: req.user._id,
         parentGroupId: sourceGroupId,
         description: title || ''
