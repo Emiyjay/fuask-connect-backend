@@ -27,11 +27,11 @@ The upload route previously called `authorizeMaterialUpload` before Multer. Mult
 
 **Severity:** Medium  
 **Confidence:** Confirmed design limitation  
-**Status:** Open.
+**Status in this branch:** Account-level hardening implemented; CI and runtime verification pending.
 
-The resend limiter allows three requests per 15 minutes per IP. It does not enforce an account-level cooldown or rolling quota. Distributed requests may therefore generate repeated messages to one account. OTP issuance also resets the incorrect-code counter; the intended policy for a newly issued code should be explicitly defined.
+The resend endpoint previously relied on a three-per-15-minute IP limiter and had no per-account quota. The account-level reservation now applies to every verification OTP issuance path, including unverified registration retries. It enforces a one-minute cooldown and a maximum of three sends in a rolling one-hour window using a conditional atomic MongoDB update. The IP limiter remains in place, and the resend endpoint keeps the same response for unknown, verified, and pending accounts.
 
-**Recommended work:** Add an atomic per-account resend cooldown and rolling quota, retain IP limits as a second layer, and use a shared rate-limit store for multi-instance deployments. Preserve privacy-safe responses for unknown and verified accounts.
+**Verification:** Added `test/otp-resend-limit.test.js` to check policy constants and the atomic reservation update shape. Runtime database behavior and concurrent-request integration still require CI or integration-test verification. Password-reset OTP policy is unchanged.
 
 ### FC-SEC-003 — Assignment-group source authorization is incomplete
 

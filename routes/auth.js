@@ -24,6 +24,7 @@ const { syncStudentGroups, syncStaffGroups } = require('../utils/groupSync')
 const { protect } = require('../middleware/auth')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
 const validateEmail = require('../utils/validateEmail')
+const { buildOtpResendReservation } = require('../utils/otpResendLimit')
 
 
 function generateOTP() {
@@ -31,6 +32,16 @@ function generateOTP() {
 }
 
 async function issueOTP(user) {
+  // Reserve the account-level send allowance atomically before sending. This
+  // applies to registration retries and the dedicated resend endpoint alike.
+  const reservation = buildOtpResendReservation()
+  const reserved = await User.findOneAndUpdate(
+    { _id: user._id, ...reservation.filter },
+    reservation.update,
+    { new: true }
+  )
+  if (!reserved) return false
+
   const otp = generateOTP()
   const otpHash = await bcrypt.hash(otp, 10)
   const expiry = new Date(Date.now() + 10 * 60 * 1000)
@@ -42,6 +53,7 @@ async function issueOTP(user) {
   user.verificationOTPExpiry = expiry
   user.verificationOTPAttempts = 0
   await user.save()
+  return true
 }
 
 async function issuePasswordResetOTP(user) {
@@ -114,7 +126,8 @@ router.post('/register/student', registrationLimiter, async (req, res) => {
           })
         }
 
-        await issueOTP(existingMatric)
+        const otpIssued = await issueOTP(existingMatric)
+        if (!otpIssued) return res.status(429).json({ success: false, error: 'Please wait before requesting another verification code.' })
         return res.status(200).json({
           success: true,
           message: 'Your unverified account was found. A fresh verification code has been sent to your email.',
@@ -230,7 +243,8 @@ router.post('/register/staff', registrationLimiter, async (req, res) => {
         if (!passwordMatches) {
           return res.status(409).json({ success: false, error: 'An unverified account already exists. Use the original password or contact support.' })
         }
-        await issueOTP(existingPhone)
+        const otpIssued = await issueOTP(existingPhone)
+        if (!otpIssued) return res.status(429).json({ success: false, error: 'Please wait before requesting another verification code.' })
         return res.status(200).json({
           success: true,
           message: 'Your unverified account was found. A fresh verification code has been sent to your email.',
