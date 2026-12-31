@@ -5,6 +5,7 @@ const Group = require('../models/Group')
 const GroupMembership = require('../models/GroupMembership')
 const User = require('../models/User')
 const { protect } = require('../middleware/auth')
+const { validateCourseEnrollmentCode, courseEnrollmentMembershipRole } = require('../utils/courseEnrollmentPolicy')
 const {
   ASSIGNMENT_GROUP_LIMIT,
   validateAssignmentRequest,
@@ -114,11 +115,10 @@ router.post('/', protect, async (req, res) => {
 router.post('/course/join', protect, async (req, res) => {
   try {
     const { courseCode } = req.body
-    if (!courseCode || courseCode.trim().length < 3) {
+    const cleanedCode = validateCourseEnrollmentCode(courseCode)
+    if (!cleanedCode) {
       return res.status(400).json({ success: false, error: 'A valid course code is required' })
     }
-
-    const cleanedCode = courseCode.trim().toUpperCase()
 
     let group = await Group.findOne({ type: 'course', courseCode: cleanedCode })
     if (!group) {
@@ -135,7 +135,9 @@ router.post('/course/join', protect, async (req, res) => {
       return res.status(400).json({ success: false, error: 'You are already a member of this course group' })
     }
 
-    const role = ['lecturer', 'hod', 'dean'].includes(req.user.role) ? 'admin' : 'member'
+    // Joining by course code proves neither course ownership nor staff assignment.
+    // Elevated membership must be provisioned through an authorized administrative flow.
+    const role = courseEnrollmentMembershipRole(req.user)
     await GroupMembership.create({ groupId: group._id, userId: req.user._id, role })
 
     res.status(200).json({ success: true, message: `You joined ${group.name}`, data: group })

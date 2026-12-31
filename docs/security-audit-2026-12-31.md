@@ -47,11 +47,13 @@ The assignment-group generator checks the caller's broad staff role, but the rev
 
 **Severity:** Medium  
 **Confidence:** Policy-dependent concern; not confirmed as a vulnerability  
-**Status:** Needs product-policy validation.
+**Status:** Partially hardened; canonical enrolment policy remains open.
 
 The route accepts a user-supplied course code, creates a public course group when no matching group exists, and enrols the caller. The repository review did not establish an authoritative course-registration catalogue or an approved self-enrolment policy.
 
-**Recommended work:** Confirm whether course-group self-enrolment is an intended product feature. If membership must reflect registration, integrate an authoritative course catalogue/registration source before restricting the route. Avoid adding an allowlist that could break legitimate courses.
+**Change:** Course-code input is now type-checked and constrained to a 3–32 character alphanumeric/hyphen format. Joining by course code always creates a normal member membership, regardless of account role. A lecturer, HOD, or dean can no longer gain course-group admin privileges merely by joining a code. Elevated course-group membership must be provisioned through an authorized administrative process.
+
+**Remaining risk / product decision:** The endpoint still permits self-enrolment and creates a public group for an unknown code. The repository has no authoritative course catalogue or registration feed to validate the code or student eligibility. Do not treat this finding as fully closed until FUASK confirms the intended policy and supplies a trusted course/registration source or an approved group-provisioning workflow.
 
 ## Positive controls observed
 
