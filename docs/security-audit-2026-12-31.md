@@ -7,7 +7,7 @@
 
 ## Executive summary
 
-The review identified one high-priority multipart authorization flaw and three additional areas requiring hardening or policy validation. This change set fixes the multipart middleware ordering and adds regression coverage for the ordering contract. The remaining findings are documented but are not represented as fixed.
+The review identified one high-priority multipart authorization flaw and four additional areas requiring hardening or policy validation. The change set fixes multipart authorization ordering, adds account-level verification OTP limits, constrains assignment-group generation and staff membership, and validates messaging public-key encoding. Course enrolment policy and messaging-key ownership/recovery remain open design questions. Regression tests have been added, but runtime and CI verification remain pending.
 
 ## Findings
 
@@ -39,9 +39,11 @@ The resend endpoint previously relied on a three-per-15-minute IP limiter and ha
 **Confidence:** Strong code-level concern; exact policy needs validation  
 **Status:** Open.
 
-The assignment-group generator checks the caller's broad staff role, but the reviewed route does not establish that the caller is responsible for the selected source group or that the submitted course code matches the source group's course code.
+The assignment-group generator checks the caller's broad staff role, but the reviewed route did not establish that the caller was responsible for the selected source group or that the submitted course code matched the source group's course code.
 
-**Recommended work:** Require an eligible source-group type, canonical course-code equality, and an explicit lecturer/course or HOD/department authorization relationship before reading members or creating assignment groups. Do not infer the institution's assignment policy from role names alone.
+**Change:** Generation now requires a course source group, exact normalized course-code matching, an admin membership for eligible staff, and matching stored department/faculty scope where available. Only student memberships are included, and group-generation inputs are bounded. A super admin retains the documented override.
+
+**Remaining limitation:** FUASK still needs an authorized workflow for provisioning course-group staff admin membership. Joining by course code no longer grants that privilege.
 
 ### FC-SEC-004 — Course-group self-enrolment is not tied to a canonical enrolment source
 
@@ -54,6 +56,20 @@ The route accepts a user-supplied course code, creates a public course group whe
 **Change:** Course-code input is now type-checked and constrained to a 3–32 character alphanumeric/hyphen format. Joining by course code always creates a normal member membership, regardless of account role. A lecturer, HOD, or dean can no longer gain course-group admin privileges merely by joining a code. Elevated course-group membership must be provisioned through an authorized administrative process.
 
 **Remaining risk / product decision:** The endpoint still permits self-enrolment and creates a public group for an unknown code. The repository has no authoritative course catalogue or registration feed to validate the code or student eligibility. Do not treat this finding as fully closed until FUASK confirms the intended policy and supplies a trusted course/registration source or an approved group-provisioning workflow.
+
+### FC-SEC-005 — Messaging public keys are accepted without format validation
+
+**Severity:** Medium  
+**Confidence:** Confirmed input-validation gap  
+**Status in this branch:** Input validation implemented; runtime route tests and CI pending.
+
+The authenticated public-key registration endpoint previously accepted any non-empty string. The public-key lookup endpoint could then return malformed key material to clients. This can cause client-side decoding or cryptographic operations to fail and allows invalid key records to be persisted.
+
+**Change:** Registration now accepts only canonical standard-base64 values that decode to exactly 32 bytes, the public-key length required by `tweetnacl.box`. Lookup also withholds malformed legacy records instead of returning them to clients. The validation is isolated in `utils/validatePublicKey.js`.
+
+**Regression coverage:** `test/public-key-validation.test.js` covers a valid 32-byte key and rejects missing, malformed, non-canonical, and wrong-length values.
+
+**Remaining limitation:** This validates key encoding and length, not key ownership or authenticity. The endpoint still permits an authenticated user to replace their own registered key, and the current schema stores only one key per account. Account-bound private-key storage, key rotation, and historical-message recovery require a coordinated lifecycle design; this change does not claim to solve those issues.
 
 ## Positive controls observed
 
@@ -68,7 +84,7 @@ The route accepts a user-supplied course code, creates a public course group whe
 ## Verification limitations
 
 - This review is based on source inspection, not a production penetration test.
-- The new regression tests have been committed but were not executed in a local checkout as part of this GitHub-only change workflow.
-- CI results should be checked on the pull request before merge.
+- Regression tests have been committed but were not executed in a local checkout as part of this GitHub-only change workflow.
+- No GitHub Actions workflow run was returned for the latest commit at the time of review.
 - Frontend rendering/XSS review and full dependency audit remain separate work items.
 - No live API, database, Cloudinary account, Render service, or production environment was modified.
