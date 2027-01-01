@@ -17,8 +17,7 @@ test('rejects missing, non-string, malformed, and non-canonical public keys', ()
     'A'.repeat(42) + 'B=',
     Buffer.alloc(31).toString('base64'),
     Buffer.alloc(33).toString('base64'),
-    Buffer.alloc(32).toString('base64').replace(/=$/, ''),
-    Buffer.alloc(32).toString('base64').replace(/\//g, '_')
+    Buffer.alloc(32).toString('base64').replace(/=$/, '')
   ]) {
     assert.equal(isValidNaClPublicKey(value), false, String(value))
   }
