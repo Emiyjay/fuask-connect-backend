@@ -11,6 +11,7 @@ const helmet = require('helmet')
 const rateLimit = require('express-rate-limit')
 const connectDB = require('./config/db')
 const { startNotificationOutboxWorker } = require('./utils/notificationOutboxWorker')
+const { startCloudinaryCleanupWorker } = require('./utils/cloudinaryCleanupWorker')
 const sanitizeBody = require('./middleware/sanitize')
 const { requestContext, errorHandler } = require('./middleware/requestContext')
 
@@ -84,6 +85,7 @@ async function start() {
   try {
     await connectDB()
     await startNotificationOutboxWorker()
+    startCloudinaryCleanupWorker()
     app.listen(runtime.port, () => {
       console.info('FUASK Connect backend started.')
     })
