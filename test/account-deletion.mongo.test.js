@@ -4,6 +4,7 @@ const mongoose = require('mongoose')
 
 const User = require('../models/User')
 const Business = require('../models/Business')
+const NotificationOutbox = require('../models/NotificationOutbox')
 const Group = require('../models/Group')
 const Post = require('../models/Post')
 const { deleteUserData } = require('../utils/deleteUserData')
@@ -37,6 +38,7 @@ test('account deletion removes authored content and references retained by other
   let group
   let otherPost
   let targetPost
+  let outboxEvent
   try {
     target = await User.create(student())
     other = await User.create(student({
@@ -56,6 +58,11 @@ test('account deletion removes authored content and references retained by other
       content: 'Post authored by another account',
       likes: [target._id, other._id]
     })
+    outboxEvent = await NotificationOutbox.create({
+      eventKey: 'deletion-test:' + suffix,
+      type: 'announcement',
+      payload: { _id: new mongoose.Types.ObjectId(), createdBy: target._id, title: 'Test announcement' }
+    })
     const verifiedBusiness = await Business.create({
       submittedBy: other._id,
       verifiedBy: target._id,
@@ -70,6 +77,7 @@ test('account deletion removes authored content and references retained by other
     assert.equal(result.deleted, true)
     assert.equal(await User.exists({ _id: target._id }), null)
     assert.equal(await Post.exists({ _id: targetPost._id }), null)
+    assert.equal(await NotificationOutbox.exists({ _id: outboxEvent._id }), null)
 
     const retainedPost = await Post.findById(otherPost._id).lean()
     assert.deepEqual(
@@ -89,6 +97,7 @@ test('account deletion removes authored content and references retained by other
       targetPost ? Post.deleteOne({ _id: targetPost._id }) : Promise.resolve(),
       otherPost ? Post.deleteOne({ _id: otherPost._id }) : Promise.resolve(),
       Business.deleteMany({ name: 'Retained test business ' + suffix }),
+      NotificationOutbox.deleteMany({ eventKey: 'deletion-test:' + suffix }),
       Promise.resolve()
     ])
     await mongoose.disconnect()
