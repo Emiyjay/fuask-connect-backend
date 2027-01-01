@@ -193,7 +193,18 @@ router.patch('/enrollments/:id/revoke', async (req, res) => {
       enrollment.revokedBy = req.user._id
       enrollment.revokedAt = new Date()
       await enrollment.save()
-      await GroupMembership.deleteOne({ groupId: await Group.findOne({ type: 'course', courseCode: enrollment.courseCode }).then(g => g?._id), userId: enrollment.studentId })
+      const courseGroup = await Group.findOne({ type: 'course', courseCode: enrollment.courseCode })
+      const otherActiveEnrollment = await CourseEnrollment.exists({
+        _id: { $ne: enrollment._id },
+        studentId: enrollment.studentId,
+        courseCode: enrollment.courseCode,
+        academicSession: enrollment.academicSession,
+        semester: enrollment.semester,
+        status: 'verified'
+      })
+      if (courseGroup && !otherActiveEnrollment) {
+        await GroupMembership.deleteOne({ groupId: courseGroup._id, userId: enrollment.studentId })
+      }
       await recordAudit({
         actor: req.user._id, action: 'academic.enrollment.revoked',
         targetType: 'CourseEnrollment', targetId: enrollment._id,
