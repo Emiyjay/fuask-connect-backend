@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { cloudinaryAsset } = require('../utils/deleteUserData')
+const { cloudinaryAsset } = require('../utils/cloudinaryAsset')
 
 test('cloudinaryAsset extracts the versioned public ID for profile image cleanup', () => {
   assert.deepEqual(
