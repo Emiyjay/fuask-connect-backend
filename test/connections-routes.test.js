@@ -10,17 +10,36 @@ const state = {
   existing: null,
   recipient: null,
   created: null,
+  discoveredUsers: [],
+  relations: [],
+  blocks: [],
   blocked: false,
   updateFilter: null,
   updateCalls: 0
 }
 
+function queryResult(value) {
+  return {
+    select() { return this },
+    sort() { return this },
+    limit() { return this },
+    then(resolve, reject) { return Promise.resolve(value).then(resolve, reject) }
+  }
+}
 const User = {
   findOne() {
     return { select: async () => state.recipient }
+  },
+  find(filter) {
+    state.discoveryFilter = filter
+    return queryResult(state.discoveredUsers)
   }
 }
 const Connection = {
+  find(filter) {
+    state.relationFilter = filter
+    return queryResult(state.relations)
+  },
   findOne() {
     return {
       select: async () => state.pending,
@@ -44,6 +63,10 @@ const Connection = {
 const Block = {
   async exists() {
     return state.blocked ? { _id: 'block' } : null
+  },
+  find(filter) {
+    state.blockFilter = filter
+    return queryResult(state.blocks)
   }
 }
 const auth = {
@@ -96,6 +119,12 @@ test.beforeEach(() => {
   state.existing = null
   state.recipient = { _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439012') }
   state.created = null
+  state.discoveredUsers = []
+  state.relations = []
+  state.blocks = []
+  state.discoveryFilter = null
+  state.relationFilter = null
+  state.blockFilter = null
   state.blocked = false
   state.updateFilter = null
   state.updateCalls = 0
@@ -225,4 +254,41 @@ test('request creation rejects an existing pending request without creating a du
   const response = await request('/connections/requests/' + state.recipient._id, { method: 'POST' })
   assert.equal(response.status, 409)
   assert.equal(state.created, null)
+})
+
+test('discovery only queries active verified student accounts and searches display names', async () => {
+  const peerId = new mongoose.Types.ObjectId('507f1f77bcf86cd799439016')
+  state.discoveredUsers = [{
+    _id: peerId,
+    displayName: 'Ada Student',
+    role: 'student',
+    department: 'Cybersecurity',
+    faculty: 'Computing',
+    level: '200'
+  }]
+  const response = await request('/connections/discover?q=Ada')
+  assert.equal(response.status, 200)
+  assert.equal(response.body.count, 1)
+  assert.equal(response.body.data[0].displayName, 'Ada Student')
+  assert.equal(response.body.data[0].connectionStatus, 'none')
+  assert.equal(String(state.discoveryFilter._id.$ne), String(state.user._id))
+  assert.equal(state.discoveryFilter.accountStatus, 'active')
+  assert.equal(state.discoveryFilter.isVerified, true)
+  assert.equal(state.discoveryFilter.role, 'student')
+  assert.equal(state.discoveryFilter.displayName instanceof RegExp, true)
+  assert.equal(state.discoveryFilter.matriculationNumber, undefined)
+})
+
+test('discovery hides blocked relationships by returning unavailable status', async () => {
+  const peerId = new mongoose.Types.ObjectId('507f1f77bcf86cd799439017')
+  state.discoveredUsers = [{
+    _id: peerId,
+    displayName: 'Blocked Student',
+    role: 'student'
+  }]
+  state.blocks = [{ blockerId: state.user._id, blockedUserId: peerId }]
+  const response = await request('/connections/discover')
+  assert.equal(response.status, 200)
+  assert.equal(response.body.data[0].connectionStatus, 'unavailable')
+  assert.equal(state.blockFilter.$or.length, 2)
 })
