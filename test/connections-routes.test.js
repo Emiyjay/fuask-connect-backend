@@ -11,6 +11,9 @@ const state = {
   recipient: null,
   created: null,
   discoveredUsers: [],
+  connectedUsers: [],
+  connectionLinks: [],
+  userFindFilters: [],
   relations: [],
   blocks: [],
   blocked: false,
@@ -31,6 +34,8 @@ const User = {
     return { select: async () => state.recipient }
   },
   find(filter) {
+    state.userFindFilters.push(filter)
+    if (filter?._id?.$in) return queryResult(state.connectedUsers)
     state.discoveryFilter = filter
     return queryResult(state.discoveredUsers)
   }
@@ -38,6 +43,7 @@ const User = {
 const Connection = {
   find(filter) {
     state.relationFilter = filter
+    if (filter?.status === 'accepted' && filter?.$or) return queryResult(state.connectionLinks)
     return queryResult(state.relations)
   },
   findOne() {
@@ -124,6 +130,9 @@ test.beforeEach(() => {
   state.recipient = { _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439012') }
   state.created = null
   state.discoveredUsers = []
+  state.connectedUsers = []
+  state.connectionLinks = []
+  state.userFindFilters = []
   state.relations = []
   state.blocks = []
   state.discoveryFilter = null
@@ -370,4 +379,71 @@ test('discovery clamps zero or invalid result limits to the default of 20', asyn
   const response = await request('/connections/discover?limit=0')
   assert.equal(response.status, 200)
   assert.equal(state.discoveryLimit, 20)
+})
+
+test('connection listing queries accepted relationships involving the current user only', async () => {
+  const peerId = new mongoose.Types.ObjectId('507f1f77bcf86cd799439020')
+  state.connectionLinks = [{
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439021'),
+    requesterId: state.user._id,
+    recipientId: peerId,
+    respondedAt: new Date('2026-12-30T10:00:00Z')
+  }]
+  state.connectedUsers = [{
+    _id: peerId,
+    displayName: 'Connected Student',
+    role: 'student',
+    department: 'Cybersecurity'
+  }]
+  const response = await request('/connections')
+  assert.equal(response.status, 200)
+  assert.equal(response.body.count, 1)
+  assert.equal(response.body.data[0].user.displayName, 'Connected Student')
+  assert.equal(state.relationFilter.status, 'accepted')
+  assert.deepEqual(state.relationFilter.$or, [
+    { requesterId: state.user._id },
+    { recipientId: state.user._id }
+  ])
+})
+
+test('connection listing restricts peer accounts to active verified students', async () => {
+  state.connectionLinks = [{
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439022'),
+    requesterId: state.user._id,
+    recipientId: new mongoose.Types.ObjectId('507f1f77bcf86cd799439023')
+  }]
+  const peerId = state.connectionLinks[0].recipientId
+  state.connectedUsers = [{
+    _id: peerId,
+    displayName: 'Eligible Peer',
+    role: 'student'
+  }]
+  const response = await request('/connections')
+  assert.equal(response.status, 200)
+  const peerFilter = state.userFindFilters.find(filter => filter?._id?.$in)
+  assert.ok(peerFilter)
+  assert.deepEqual(peerFilter._id.$in, [peerId])
+  assert.equal(peerFilter.accountStatus, 'active')
+  assert.equal(peerFilter.isVerified, true)
+  assert.equal(peerFilter.role, 'student')
+})
+
+test('connection listing excludes peers blocked in either direction', async () => {
+  const peerId = new mongoose.Types.ObjectId('507f1f77bcf86cd799439024')
+  state.connectionLinks = [{
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439025'),
+    requesterId: state.user._id,
+    recipientId: peerId
+  }]
+  state.connectedUsers = [{
+    _id: peerId,
+    displayName: 'Blocked Peer',
+    role: 'student'
+  }]
+  state.blocks = [{ blockerId: peerId, blockedUserId: state.user._id }]
+  const response = await request('/connections')
+  assert.equal(response.status, 200)
+  assert.equal(response.body.count, 0)
+  assert.deepEqual(response.body.data, [])
+  assert.equal(state.blockFilter.$or.length, 2)
 })
