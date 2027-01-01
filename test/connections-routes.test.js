@@ -18,6 +18,7 @@ const state = {
   outgoingRequests: [],
   userFindFilters: [],
   relations: [],
+  relationFilters: [],
   blocks: [],
   blocked: false,
   updateFilter: null,
@@ -47,6 +48,7 @@ const User = {
 const Connection = {
   find(filter) {
     state.relationFilter = filter
+    state.relationFilters.push(filter)
     if (filter?.status === 'accepted' && filter?.$or) return queryResult(state.connectionLinks)
     if (filter?.status === 'pending' && filter?.recipientId) return queryResult(state.incomingRequests)
     if (filter?.status === 'pending' && filter?.requesterId) return queryResult(state.outgoingRequests)
@@ -146,6 +148,7 @@ test.beforeEach(() => {
   state.outgoingRequests = []
   state.userFindFilters = []
   state.relations = []
+  state.relationFilters = []
   state.blocks = []
   state.discoveryFilter = null
   state.discoveryLimit = null
@@ -555,8 +558,8 @@ test('request listing separates incoming and outgoing pending requests with publ
   assert.equal(response.body.data.outgoing.length, 1)
   assert.equal(response.body.data.incoming[0].user.displayName, 'Incoming Student')
   assert.equal(response.body.data.outgoing[0].user.displayName, 'Outgoing Student')
-  assert.equal(String(state.relationFilter.recipientId), String(state.user._id))
-  assert.equal(state.relationFilter.status, 'pending')
+  assert.ok(state.relationFilters.some(filter => String(filter.recipientId) === String(state.user._id) && filter.status === 'pending'))
+  assert.ok(state.relationFilters.some(filter => String(filter.requesterId) === String(state.user._id) && filter.status === 'pending'))
 })
 
 test('request listing omits pending records whose populated peer account is unavailable', async () => {
