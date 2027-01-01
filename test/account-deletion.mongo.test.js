@@ -31,7 +31,7 @@ function student(overrides = {}) {
 test('account deletion removes authored content and references retained by other users', {
   skip: !uri && 'MONGODB_TEST_URI is not configured'
 }, async () => {
-  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 })
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000, retryWrites: false })
   let target
   let other
   let group
