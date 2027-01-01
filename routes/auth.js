@@ -280,7 +280,8 @@ router.post('/register/staff', registrationLimiter, async (req, res) => {
       role: 'lecturer'
     })
 
-    await issueOTP(user)
+    const otpIssued = await issueOTP(user)
+    if (!otpIssued) return res.status(429).json({ success: false, error: 'Please wait before requesting another verification code.' })
 
     res.status(201).json({
       success: true,
