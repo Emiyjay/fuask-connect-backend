@@ -11,6 +11,7 @@ const { protect } = require('../middleware/auth')
 const { sendPushNotification } = require('../utils/sendPush')
 const { isValidNaClPublicKey } = require('../utils/validatePublicKey')
 const { registerPublicKey } = require('../utils/registerPublicKey')
+const { canMessage } = require('../utils/connectionAccess')
 
 const messageLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -65,6 +66,10 @@ router.get('/public-key/:userId', protect, async (req, res) => {
 
     if (!isValidObjectId(userId)) {
       return res.status(400).json({ success: false, error: 'Invalid user ID' })
+    }
+
+    if (!await canMessage(req.user._id, userId)) {
+      return res.status(403).json({ success: false, error: 'Accept a connection request before accessing secure messaging keys' })
     }
 
     const user = await User.findById(userId).select('publicKey displayName')
@@ -189,6 +194,10 @@ router.post('/', protect, messageLimiter, async (req, res) => {
       })
     }
 
+    if (!await canMessage(req.user._id, receiverId)) {
+      return res.status(403).json({ success: false, error: 'You can message only accepted connections' })
+    }
+
     const receiver = await User.findById(receiverId).select('_id displayName fcmToken accountStatus publicKey')
 
     if (!receiver || receiver.accountStatus !== 'active') {
@@ -262,6 +271,13 @@ router.get('/conversations', protect, async (req, res) => {
       .sort({ createdAt: -1 })
       .select('senderId receiverId createdAt isRead')
 
+    const counterpartIds = [...new Set(messages.map(msg =>
+      msg.senderId.toString() === req.user._id.toString() ? msg.receiverId.toString() : msg.senderId.toString()
+    ))]
+    const allowedIds = new Set((await Promise.all(counterpartIds.map(async id =>
+      await canMessage(req.user._id, id) ? id : null
+    ))).filter(Boolean))
+
     const seen = new Map()
 
     for (const msg of messages) {
@@ -270,6 +286,7 @@ router.get('/conversations', protect, async (req, res) => {
       const otherId = msg.senderId.toString() === currentUserId
         ? msg.receiverId.toString()
         : msg.senderId.toString()
+      if (!allowedIds.has(otherId)) continue
 
       if (!seen.has(otherId)) {
         seen.set(otherId, {
@@ -552,6 +569,10 @@ router.get('/:userId', protect, async (req, res) => {
         success: false,
         error: 'You cannot open a conversation with yourself'
       })
+    }
+
+    if (!await canMessage(req.user._id, userId)) {
+      return res.status(403).json({ success: false, error: 'You can open conversations only with accepted connections' })
     }
 
     const otherUser = await User.findById(userId).select('_id')
