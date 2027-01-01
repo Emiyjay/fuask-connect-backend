@@ -578,3 +578,27 @@ test('request listing omits pending records whose populated peer account is unav
   assert.deepEqual(response.body.data.incoming, [])
   assert.deepEqual(response.body.data.outgoing, [])
 })
+
+test('concurrent acceptance allows only one pending-to-accepted transition', async () => {
+  const original = Connection.findOneAndUpdate
+  let transitioned = false
+  Connection.findOneAndUpdate = async filter => {
+    state.updateCalls += 1
+    state.updateFilter = filter
+    if (filter.status !== 'pending' || transitioned) return null
+    transitioned = true
+    return { _id: state.pending._id, status: 'accepted' }
+  }
+  try {
+    const path = '/connections/requests/' + state.pending._id + '/accept'
+    const [first, second] = await Promise.all([
+      request(path, { method: 'POST' }),
+      request(path, { method: 'POST' })
+    ])
+    assert.deepEqual([first.status, second.status].sort(), [200, 409])
+    assert.equal(state.updateCalls, 2)
+    assert.equal(state.updateFilter.status, 'pending')
+  } finally {
+    Connection.findOneAndUpdate = original
+  }
+})
