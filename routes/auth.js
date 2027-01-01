@@ -644,10 +644,10 @@ router.delete('/account', protect, async (req, res) => {
     const result = await deleteUserData(account._id)
     return res.status(200).json({
       success: true,
-      message: result.failedAssetCleanup + result.unresolvedAssetUrls === 0
+      message: result.queuedAssetCleanup + result.unresolvedAssetUrls === 0
         ? 'Your account and associated personal data have been deleted.'
-        : 'Your account data was deleted. Some uploaded files require administrator cleanup.',
-      uploadedAssetCleanupPending: result.failedAssetCleanup + result.unresolvedAssetUrls
+        : 'Your account data was deleted. Uploaded-file deletion has been queued for background cleanup.',
+      uploadedAssetCleanupPending: result.queuedAssetCleanup + result.unresolvedAssetUrls
     })
   } catch {
     console.error('Account deletion failed; personal data deletion requires administrator review.')
