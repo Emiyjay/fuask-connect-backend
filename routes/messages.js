@@ -2,6 +2,7 @@ const express = require('express')
 const mongoose = require('mongoose')
 const router = express.Router()
 const rateLimit = require('express-rate-limit')
+const axios = require('axios')
 
 const Message = require('../models/Message')
 const User = require('../models/User')
@@ -9,6 +10,8 @@ const Report = require('../models/Report')
 const Block = require('../models/Block')
 const { protect } = require('../middleware/auth')
 const { sendPushNotification } = require('../utils/sendPush')
+const { canMessage } = require('../utils/connectionAccess')
+const { isValidEncryptedMediaEnvelope, MAX_MEDIA_BYTES } = require('../utils/validateMediaEnvelope')
 
 const messageLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -18,6 +21,24 @@ const messageLimiter = rateLimit({
 
 const MAX_CIPHERTEXT_LENGTH = 10000
 const MAX_NONCE_LENGTH = 1000
+
+const MediaAttachment = require('../models/MediaAttachment')
+const mediaLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 12,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many media uploads. Try again later.' }
+})
+const ALLOWED_MEDIA_TYPES = new Set([
+  'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+  'application/pdf', 'text/plain',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/webm', 'audio/ogg', 'audio/3gpp'
+])
 
 function canReviewReports(req, res, next) {
   if (!['super_admin', 'dpr'].includes(req.user.role)) {
@@ -55,6 +76,10 @@ router.get('/public-key/:userId', protect, async (req, res) => {
 
     if (!isValidObjectId(userId)) {
       return res.status(400).json({ success: false, error: 'Invalid user ID' })
+    }
+
+    if (!await canMessage(req.user._id, userId)) {
+      return res.status(403).json({ success: false, error: 'Accept a connection request before accessing secure messaging keys' })
     }
 
     const user = await User.findById(userId).select('publicKey displayName')
@@ -179,6 +204,10 @@ router.post('/', protect, messageLimiter, async (req, res) => {
       })
     }
 
+    if (!await canMessage(req.user._id, receiverId)) {
+      return res.status(403).json({ success: false, error: 'You can message only accepted connections' })
+    }
+
     const receiver = await User.findById(receiverId).select('_id displayName fcmToken accountStatus publicKey')
 
     if (!receiver || receiver.accountStatus !== 'active') {
@@ -241,6 +270,140 @@ router.post('/', protect, messageLimiter, async (req, res) => {
   }
 })
 
+
+
+const gifSearchLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'GIF search limit reached. Try again later.' }
+})
+
+router.get('/gifs/search', protect, gifSearchLimiter, async (req, res) => {
+  try {
+    const query = String(req.query.q || '').trim()
+    if (query.length < 2 || query.length > 80) {
+      return res.status(400).json({ success: false, error: 'Enter a GIF search between 2 and 80 characters' })
+    }
+    if (!process.env.TENOR_API_KEY) {
+      return res.status(503).json({ success: false, error: 'GIF search is not configured yet' })
+    }
+    const response = await axios.get('https://tenor.googleapis.com/v2/search', {
+      params: {
+        q: query,
+        key: process.env.TENOR_API_KEY,
+        client_key: 'fuask-connect',
+        limit: 16,
+        contentfilter: 'high',
+        media_filter: 'gif,tinygif'
+      },
+      timeout: 7000
+    })
+    const data = (response.data?.results || []).map(item => {
+      const formats = item.media_formats || {}
+      const gifUrl = formats.gif?.url || formats.tinygif?.url
+      const previewUrl = formats.tinygif?.url || gifUrl
+      if (!gifUrl || !/^https:\/\/media\.tenor\.com\//i.test(gifUrl)) return null
+      return { id: String(item.id), title: String(item.content_description || 'GIF').slice(0, 80), url: gifUrl, previewUrl }
+    }).filter(Boolean)
+    res.set('Cache-Control', 'private, max-age=60')
+    res.json({ success: true, count: data.length, data })
+  } catch {
+    res.status(502).json({ success: false, error: 'GIF search provider is temporarily unavailable' })
+  }
+})
+
+router.post('/attachments/:userId', protect, mediaLimiter, async (req, res) => {
+  try {
+    const { userId } = req.params
+    const { ciphertext, nonce, senderCiphertext, senderNonce, fileName, mimeType, fileSize, mediaKind, durationMs } = req.body || {}
+    if (!isValidObjectId(userId) || userId === req.user._id.toString()) {
+      return res.status(400).json({ success: false, error: 'A valid recipient is required' })
+    }
+    if (!await canMessage(req.user._id, userId)) {
+      return res.status(403).json({ success: false, error: 'You can send media only to accepted connections' })
+    }
+    const recipient = await User.findOne({ _id: userId, accountStatus: 'active' }).select('_id fcmToken')
+    if (!recipient) return res.status(404).json({ success: false, error: 'Recipient not found' })
+    if (!['image', 'file', 'voice'].includes(mediaKind) || !ALLOWED_MEDIA_TYPES.has(mimeType)) {
+      return res.status(400).json({ success: false, error: 'Unsupported media type' })
+    }
+    if (!Number.isInteger(fileSize) || fileSize < 1 || fileSize > MAX_MEDIA_BYTES) {
+      return res.status(413).json({ success: false, error: 'Media must be 3 MB or smaller' })
+    }
+    if (typeof fileName !== 'string' || !fileName.trim() || fileName.length > 160 || !/^[A-Za-z0-9][A-Za-z0-9._ -]{0,159}$/.test(fileName.trim())) {
+      return res.status(400).json({ success: false, error: 'Invalid file name' })
+    }
+    if (mediaKind === 'image' && !mimeType.startsWith('image/')) {
+      return res.status(400).json({ success: false, error: 'Image attachments require an image file' })
+    }
+    if (mediaKind === 'voice' && (!mimeType.startsWith('audio/') || !Number.isInteger(durationMs) || durationMs < 1 || durationMs > 300000)) {
+      return res.status(400).json({ success: false, error: 'Voice notes must be audio and no longer than five minutes' })
+    }
+    if (!isValidEncryptedMediaEnvelope({ ciphertext, nonce, senderCiphertext, senderNonce, fileSize })) {
+      return res.status(400).json({ success: false, error: 'Invalid encrypted media envelope' })
+    }
+    const attachment = await MediaAttachment.create({
+      senderId: req.user._id, receiverId: userId,
+      ciphertext, nonce, senderCiphertext, senderNonce,
+      fileName: fileName.trim(), mimeType, fileSize, mediaKind,
+      durationMs: mediaKind === 'voice' ? durationMs : null
+    })
+    let message
+    try {
+      message = await Message.create({
+        senderId: req.user._id, receiverId: userId,
+        ciphertext: 'media-attachment', nonce: 'media-attachment',
+        senderCiphertext: 'media-attachment', senderNonce: 'media-attachment',
+        kind: 'attachment', attachmentId: attachment._id,
+        fileName: attachment.fileName, mimeType, fileSize, mediaKind,
+        durationMs: attachment.durationMs
+      })
+    } catch (error) {
+      await MediaAttachment.deleteOne({ _id: attachment._id })
+      throw error
+    }
+    if (recipient.fcmToken) {
+      sendPushNotification(recipient.fcmToken, 'New message', `${req.user.displayName} sent you an attachment`)
+    }
+    res.status(201).json({ success: true, data: { message, attachmentId: attachment._id } })
+  } catch (error) {
+    console.error('Internal operation failed')
+    res.status(500).json({ success: false, error: 'Failed to send encrypted media' })
+  }
+})
+
+router.get('/attachments/:attachmentId', protect, async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.attachmentId)) {
+      return res.status(400).json({ success: false, error: 'Invalid attachment ID' })
+    }
+    const attachment = await MediaAttachment.findById(req.params.attachmentId)
+      .select('+ciphertext +nonce +senderCiphertext +senderNonce')
+    if (!attachment) return res.status(404).json({ success: false, error: 'Attachment not found' })
+    const currentId = req.user._id.toString()
+    const senderId = attachment.senderId.toString()
+    const receiverId = attachment.receiverId.toString()
+    if (currentId !== senderId && currentId !== receiverId) {
+      return res.status(403).json({ success: false, error: 'You cannot access this attachment' })
+    }
+    if (!await canMessage(attachment.senderId, attachment.receiverId)) {
+      return res.status(403).json({ success: false, error: 'This connection is no longer available' })
+    }
+    res.set('Cache-Control', 'private, no-store')
+    res.json({ success: true, data: {
+      ciphertext: currentId === senderId ? attachment.senderCiphertext : attachment.ciphertext,
+      nonce: currentId === senderId ? attachment.senderNonce : attachment.nonce,
+      fileName: attachment.fileName, mimeType: attachment.mimeType,
+      fileSize: attachment.fileSize, mediaKind: attachment.mediaKind,
+      durationMs: attachment.durationMs
+    } })
+  } catch {
+    res.status(500).json({ success: false, error: 'Failed to retrieve encrypted media' })
+  }
+})
+
 router.get('/conversations', protect, async (req, res) => {
   try {
     const messages = await Message.find({
@@ -252,6 +415,13 @@ router.get('/conversations', protect, async (req, res) => {
       .sort({ createdAt: -1 })
       .select('senderId receiverId createdAt isRead')
 
+    const counterpartIds = [...new Set(messages.map(msg =>
+      msg.senderId.toString() === req.user._id.toString() ? msg.receiverId.toString() : msg.senderId.toString()
+    ))]
+    const allowedIds = new Set((await Promise.all(counterpartIds.map(async id =>
+      await canMessage(req.user._id, id) ? id : null
+    ))).filter(Boolean))
+
     const seen = new Map()
 
     for (const msg of messages) {
@@ -260,6 +430,7 @@ router.get('/conversations', protect, async (req, res) => {
       const otherId = msg.senderId.toString() === currentUserId
         ? msg.receiverId.toString()
         : msg.senderId.toString()
+      if (!allowedIds.has(otherId)) continue
 
       if (!seen.has(otherId)) {
         seen.set(otherId, {
@@ -461,6 +632,12 @@ router.post('/:userId/block', protect, async (req, res) => {
       message: 'User blocked'
     })
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        error: 'Already blocked'
+      })
+    }
     console.error('Internal operation failed')
     res.status(500).json({
       success: false,
@@ -542,6 +719,10 @@ router.get('/:userId', protect, async (req, res) => {
         success: false,
         error: 'You cannot open a conversation with yourself'
       })
+    }
+
+    if (!await canMessage(req.user._id, userId)) {
+      return res.status(403).json({ success: false, error: 'You can open conversations only with accepted connections' })
     }
 
     const otherUser = await User.findById(userId).select('_id')
