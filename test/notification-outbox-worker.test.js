@@ -111,7 +111,7 @@ test('worker claim includes pending jobs and stale processing locks', async () =
   assert.equal(claim.filter.$and[0].$or[0].status, 'pending')
   assert.equal(claim.filter.$and[0].$or[1].status, 'processing')
   assert.equal(claim.update.$inc.attempts, 1)
-  assert.equal(claim.options.new, true)
+  assert.equal(claim.options.returnDocument, 'after')
 })
 
 test('worker tick prevents overlapping poll cycles', async () => {

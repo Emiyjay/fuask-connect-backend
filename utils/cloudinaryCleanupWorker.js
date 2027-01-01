@@ -53,7 +53,7 @@ function createCloudinaryCleanupWorker({
         ]
       },
       { $set: { status: 'processing', lockedAt: now }, $inc: { attempts: 1 } },
-      { new: true, sort: { nextAttemptAt: 1, createdAt: 1 } }
+      { returnDocument: 'after', sort: { nextAttemptAt: 1, createdAt: 1 } }
     )
     if (!job) return false
 
