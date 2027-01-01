@@ -10,7 +10,7 @@ const mediaAttachmentSchema = new mongoose.Schema({
   senderNonce: { type: String, required: true, select: false },
   fileName: { type: String, required: true, maxlength: 160 },
   mimeType: { type: String, required: true, maxlength: 100 },
-  fileSize: { type: Number, required: true, min: 1, max: 4 * 1024 * 1024 },
+  fileSize: { type: Number, required: true, min: 1, max: 3 * 1024 * 1024 },
   mediaKind: { type: String, enum: ['image', 'file', 'voice'], required: true },
   durationMs: { type: Number, default: null, min: 1, max: 5 * 60 * 1000 }
 }, { timestamps: true })
