@@ -5,6 +5,9 @@ const mongoose = require('mongoose')
 const User = require('../models/User')
 const Business = require('../models/Business')
 const AuditLog = require('../models/AuditLog')
+const Connection = require('../models/Connection')
+const MediaAttachment = require('../models/MediaAttachment')
+const { pairKeyFor } = require('../utils/connectionAccess')
 const NotificationOutbox = require('../models/NotificationOutbox')
 const CloudinaryCleanupOutbox = require('../models/CloudinaryCleanupOutbox')
 const Group = require('../models/Group')
@@ -41,6 +44,8 @@ test('account deletion removes authored content and references retained by other
   let otherPost
   let targetPost
   let targetBusiness
+  let connection
+  let attachment
   let outboxEvent
   let actorAudit
   let targetAudit
@@ -51,6 +56,25 @@ test('account deletion removes authored content and references retained by other
       email: 'other@account-deletion-' + suffix + '.invalid',
       displayName: 'Other Test User'
     }))
+    connection = await Connection.create({
+      requesterId: target._id,
+      recipientId: other._id,
+      pairKey: pairKeyFor(target._id, other._id),
+      status: 'accepted',
+      respondedAt: new Date()
+    })
+    attachment = await MediaAttachment.create({
+      senderId: target._id,
+      receiverId: other._id,
+      ciphertext: Buffer.alloc(17, 1).toString('base64'),
+      nonce: Buffer.alloc(24, 2).toString('base64'),
+      senderCiphertext: Buffer.alloc(17, 3).toString('base64'),
+      senderNonce: Buffer.alloc(24, 4).toString('base64'),
+      fileName: 'privacy-test.png',
+      mimeType: 'image/png',
+      fileSize: 1,
+      mediaKind: 'image'
+    })
     group = await Group.create({ type: 'club', name: 'Deletion Test ' + suffix })
     targetPost = await Post.create({
       groupId: group._id,
@@ -109,6 +133,8 @@ test('account deletion removes authored content and references retained by other
     assert.equal(await User.exists({ _id: target._id }), null)
     assert.equal(await Post.exists({ _id: targetPost._id }), null)
     assert.equal(await NotificationOutbox.exists({ _id: outboxEvent._id }), null)
+    assert.equal(await Connection.exists({ _id: connection._id }), null)
+    assert.equal(await MediaAttachment.exists({ _id: attachment._id }), null)
     const cleanupJob = await CloudinaryCleanupOutbox.findOne({ assetKey: 'image:deletion-test/' + suffix }).lean()
     assert.ok(cleanupJob)
     assert.equal(cleanupJob.publicId, 'deletion-test/' + suffix)
@@ -143,6 +169,8 @@ test('account deletion removes authored content and references retained by other
       group ? Group.deleteOne({ _id: group._id }) : Promise.resolve(),
       targetPost ? Post.deleteOne({ _id: targetPost._id }) : Promise.resolve(),
       targetBusiness ? Business.deleteOne({ _id: targetBusiness._id }) : Promise.resolve(),
+      connection ? Connection.deleteOne({ _id: connection._id }) : Promise.resolve(),
+      attachment ? MediaAttachment.deleteOne({ _id: attachment._id }) : Promise.resolve(),
       otherPost ? Post.deleteOne({ _id: otherPost._id }) : Promise.resolve(),
       Business.deleteMany({ name: 'Retained test business ' + suffix }),
       CloudinaryCleanupOutbox.deleteMany({ assetKey: 'image:deletion-test/' + suffix }),
