@@ -273,6 +273,7 @@ router.post('/register/staff', registrationLimiter, async (req, res) => {
       data: {
         id: user._id,
         displayName: user.displayName,
+        profileImageUrl: user.profileImageUrl || null,
         email: user.email,
         role: user.role,
         department: user.department,
