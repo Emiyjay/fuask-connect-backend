@@ -83,7 +83,7 @@ router.post('/requests/:userId', requestLimiter, async (req, res) => {
     const { userId } = req.params
     if (!validId(userId)) return res.status(400).json({ success: false, error: 'Invalid user ID' })
     if (userId === req.user._id.toString()) return res.status(400).json({ success: false, error: 'You cannot connect with yourself' })
-    const recipient = await User.findOne({ _id: userId, accountStatus: 'active', isVerified: true }).select('_id')
+    const recipient = await User.findOne({ _id: userId, accountStatus: 'active', isVerified: true, role: 'student' }).select('_id')
     if (!recipient) return res.status(404).json({ success: false, error: 'Verified active user not found' })
     if (await isBlockedEitherWay(req.user._id, recipient._id)) return res.status(403).json({ success: false, error: 'Connection is unavailable' })
 
