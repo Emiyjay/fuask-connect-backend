@@ -666,7 +666,9 @@ router.delete('/account', protect, async (req, res) => {
 
 
 router.patch('/profile-photo', protect, ...uploadField('avatar', 'fuask-connect/profile-photos', { imagesOnly: true }), async (req, res) => {
-  if (!req.file?.path || !req.file?.cloudinaryPublicId) {
+  const uploadedAsset = cloudinaryAsset(req.file?.path)
+  const newPublicId = req.file?.cloudinaryPublicId || uploadedAsset?.publicId
+  if (!req.file?.path || !newPublicId) {
     return res.status(400).json({ success: false, error: 'A valid profile image is required.' })
   }
 
@@ -682,7 +684,7 @@ router.patch('/profile-photo', protect, ...uploadField('avatar', 'fuask-connect/
       }
 
       const oldAsset = cloudinaryImageAsset(account.profileImageUrl)
-      if (oldAsset && oldAsset.publicId !== req.file.cloudinaryPublicId) {
+      if (oldAsset && oldAsset.publicId !== newPublicId) {
         const assetKey = oldAsset.resourceType + ':' + oldAsset.publicId
         await CloudinaryCleanupOutbox.updateOne(
           { assetKey },
@@ -713,7 +715,7 @@ router.patch('/profile-photo', protect, ...uploadField('avatar', 'fuask-connect/
     })
   } catch (error) {
     try {
-      await cloudinary.uploader.destroy(req.file.cloudinaryPublicId, { resource_type: 'image' })
+      await cloudinary.uploader.destroy(newPublicId, { resource_type: 'image' })
     } catch {
       console.error('Failed to clean up an uncommitted profile image upload.')
     }
