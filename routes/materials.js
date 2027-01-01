@@ -49,7 +49,9 @@ async function authorizeMaterialUpload(req, res, next) {
   }
 }
 
-router.post('/upload', protect, authorizeMaterialUpload, ...uploadField('file', 'fuask-connect/materials'), async (req, res) => {
+router.post('/upload', protect, ...uploadField('file', 'fuask-connect/materials', {
+  beforeUpload: authorizeMaterialUpload
+}), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ success: false, error: 'No file was uploaded' })
