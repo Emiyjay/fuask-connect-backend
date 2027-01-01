@@ -72,7 +72,7 @@ router.get('/courses', async (req, res) => {
 router.put('/period', async (req, res) => {
   try {
     const { academicSession, semester } = req.body
-    if (typeof academicSession !== 'string' || !/^\\d{4}-\\d{4}$/.test(academicSession.trim()) ||
+    if (typeof academicSession !== 'string' || !/^\d{4}-\d{4}$/.test(academicSession.trim()) ||
         !['first', 'second'].includes(semester)) {
       return res.status(400).json({ success: false, error: 'Valid academicSession (YYYY-YYYY) and semester are required' })
     }
