@@ -80,7 +80,10 @@ async function deleteUserData(userId) {
       await Timetable.updateMany({ createdBy: id }, { $set: { createdBy: null } }).session(session)
       await ExamSchedule.updateMany({ createdBy: id }, { $set: { createdBy: null } }).session(session)
       await Announcement.updateMany({ createdBy: id }, { $set: { createdBy: null } }).session(session)
-      await AuditLog.updateMany({ actor: id }, { $set: { actor: null, targetId: null, metadata: {}, ipAddress: null } }).session(session)
+      await AuditLog.updateMany(
+        { $or: [{ actor: id }, { targetId: id }] },
+        { $set: { actor: null, targetId: null, metadata: {}, ipAddress: null } }
+      ).session(session)
       await Group.updateMany({ createdBy: id }, { $set: { createdBy: null } }).session(session)
       await User.deleteOne({ _id: id }).session(session)
     })
