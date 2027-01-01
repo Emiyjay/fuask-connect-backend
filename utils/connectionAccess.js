@@ -38,7 +38,10 @@ async function hasLegacyConversation(firstId, secondId) {
 
 async function canMessage(firstId, secondId) {
   if (await isBlockedEitherWay(firstId, secondId)) return false
-  if (await hasAcceptedConnection(firstId, secondId)) return true
+  const connection = await Connection.findOne({
+    pairKey: pairKeyFor(firstId, secondId)
+  }).select('status')
+  if (connection) return connection.status === 'accepted'
   return hasLegacyConversation(firstId, secondId)
 }
 
