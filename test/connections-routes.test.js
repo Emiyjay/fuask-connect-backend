@@ -53,9 +53,8 @@ const Connection = {
     return queryResult(state.relations)
   },
   findOne(filter) {
-    if (filter?.pairKey) return { select: async () => state.statusConnection }
     return {
-      select: async () => state.pending,
+      select: async () => filter?.pairKey ? state.statusConnection : state.pending,
       then(resolve, reject) {
         return Promise.resolve(state.existing).then(resolve, reject)
       }
