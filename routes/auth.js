@@ -2,6 +2,8 @@ const express = require('express')
 const crypto = require('crypto')
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
+const mongoose = require('mongoose')
+const cloudinary = require('../config/cloudinary')
 
 const router = express.Router()
 
@@ -15,6 +17,8 @@ const {
 } = require('../middleware/authRateLimiters')
 
 const User = require('../models/User')
+const CloudinaryCleanupOutbox = require('../models/CloudinaryCleanupOutbox')
+const { uploadField } = require('../middleware/upload')
 const validateMatric = require('../utils/validateMatric')
 const { buildMatricNumber } = require('../utils/validateMatric')
 const validatePhone = require('../utils/validatePhone')
@@ -26,6 +30,23 @@ const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatr
 const validateEmail = require('../utils/validateEmail')
 const { deleteUserData } = require('../utils/deleteUserData')
 
+
+
+function cloudinaryImageAsset(url) {
+  if (typeof url !== 'string') return null
+  try {
+    const parsed = new URL(url)
+    if (!(parsed.hostname === 'cloudinary.com' || parsed.hostname.endsWith('.cloudinary.com'))) return null
+    const match = parsed.pathname.match(/\\/image\\/upload\\/(.+)$/)
+    if (!match) return null
+    const parts = match[1].split('/')
+    const versionIndex = parts.findIndex(part => /^v\\d+$/.test(part))
+    if (versionIndex < 0 || versionIndex === parts.length - 1) return null
+    return { publicId: parts.slice(versionIndex + 1).join('/').replace(/\\.[^.]+$/, ''), resourceType: 'image' }
+  } catch {
+    return null
+  }
+}
 
 function generateOTP() {
   return crypto.randomInt(100000, 1000000).toString()
@@ -155,6 +176,7 @@ router.post('/register/student', registrationLimiter, async (req, res) => {
       data: {
         id: user._id,
         displayName: user.displayName,
+        profileImageUrl: user.profileImageUrl || null,
         email: user.email,
         matricNumber: user.matricNumber,
         department: user.department,
@@ -655,6 +677,67 @@ router.delete('/account', protect, async (req, res) => {
       success: false,
       error: 'Account deletion could not be completed. Please contact support before retrying.'
     })
+  }
+})
+
+
+router.patch('/profile-photo', protect, ...uploadField('avatar', 'fuask-connect/profile-photos', { imagesOnly: true }), async (req, res) => {
+  if (!req.file?.path || !req.file?.cloudinaryPublicId) {
+    return res.status(400).json({ success: false, error: 'A valid profile image is required.' })
+  }
+
+  const session = await mongoose.startSession()
+  try {
+    let profileImageUrl = null
+    await session.withTransaction(async () => {
+      const account = await User.findById(req.user._id).session(session)
+      if (!account) {
+        const error = new Error('Account not found')
+        error.statusCode = 404
+        throw error
+      }
+
+      const oldAsset = cloudinaryImageAsset(account.profileImageUrl)
+      if (oldAsset && oldAsset.publicId !== req.file.cloudinaryPublicId) {
+        const assetKey = oldAsset.resourceType + ':' + oldAsset.publicId
+        await CloudinaryCleanupOutbox.updateOne(
+          { assetKey },
+          {
+            $setOnInsert: {
+              assetKey,
+              publicId: oldAsset.publicId,
+              resourceType: oldAsset.resourceType,
+              status: 'pending',
+              attempts: 0,
+              maxAttempts: 8,
+              nextAttemptAt: new Date()
+            }
+          },
+          { upsert: true, session }
+        )
+      }
+
+      account.profileImageUrl = req.file.path
+      await account.save({ session })
+      profileImageUrl = account.profileImageUrl
+    })
+
+    return res.status(200).json({
+      success: true,
+      message: 'Profile photo updated.',
+      data: { profileImageUrl }
+    })
+  } catch (error) {
+    try {
+      await cloudinary.uploader.destroy(req.file.cloudinaryPublicId, { resource_type: 'image' })
+    } catch {
+      console.error('Failed to clean up an uncommitted profile image upload.')
+    }
+    if (error.statusCode === 404) return res.status(404).json({ success: false, error: 'Account not found.' })
+    console.error('Profile photo update failed.')
+    return res.status(500).json({ success: false, error: 'Could not update your profile photo.' })
+  } finally {
+    await session.endSession()
   }
 })
 
