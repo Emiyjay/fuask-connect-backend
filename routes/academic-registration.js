@@ -10,6 +10,7 @@ const AcademicPeriod = require('../models/AcademicPeriod')
 const Group = require('../models/Group')
 const GroupMembership = require('../models/GroupMembership')
 const { recordAudit } = require('../utils/audit')
+const { isValidAcademicSession } = require('../utils/validateAcademicSession')
 
 function onlySuperAdmin(req, res, next) {
   if (req.user.role !== 'super_admin') {
