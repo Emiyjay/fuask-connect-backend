@@ -7,15 +7,31 @@ const mongoose = require('mongoose')
 const state = {
   user: { _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439011'), role: 'student', isVerified: true },
   pending: null,
+  existing: null,
+  recipient: null,
+  created: null,
   blocked: false,
   updateFilter: null,
   updateCalls: 0
 }
 
-const User = {}
+const User = {
+  findOne() {
+    return { select: async () => state.recipient }
+  }
+}
 const Connection = {
   findOne() {
-    return { select: async () => state.pending }
+    return {
+      select: async () => state.pending,
+      then(resolve, reject) {
+        return Promise.resolve(state.existing).then(resolve, reject)
+      }
+    }
+  },
+  async create(data) {
+    state.created = { ...data, _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439014') }
+    return state.created
   },
   async findOneAndUpdate(filter, update, options) {
     state.updateCalls += 1
@@ -77,6 +93,9 @@ test.beforeEach(() => {
     requesterId: new mongoose.Types.ObjectId('507f1f77bcf86cd799439012'),
     recipientId: state.user._id
   }
+  state.existing = null
+  state.recipient = { _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439012') }
+  state.created = null
   state.blocked = false
   state.updateFilter = null
   state.updateCalls = 0
@@ -172,4 +191,38 @@ test('accept returns conflict when the pending request changes before the atomic
   } finally {
     Connection.findOneAndUpdate = original
   }
+})
+
+test('request creation sends a pending request to an active verified student', async () => {
+  const response = await request('/connections/requests/' + state.recipient._id, { method: 'POST' })
+  assert.equal(response.status, 201)
+  assert.equal(response.body.data.status, 'pending')
+  assert.equal(String(state.created.requesterId), String(state.user._id))
+  assert.equal(String(state.created.recipientId), String(state.recipient._id))
+  assert.equal(state.created.pairKey, access.pairKeyFor(state.user._id, state.recipient._id))
+})
+
+test('request creation rejects recipients who are not active verified students', async () => {
+  state.recipient = null
+  const response = await request('/connections/requests/507f1f77bcf86cd799439012', { method: 'POST' })
+  assert.equal(response.status, 404)
+  assert.equal(state.created, null)
+})
+
+test('request creation refuses either-direction blocks before creating a connection', async () => {
+  state.blocked = true
+  const response = await request('/connections/requests/' + state.recipient._id, { method: 'POST' })
+  assert.equal(response.status, 403)
+  assert.equal(state.created, null)
+})
+
+test('request creation rejects an existing pending request without creating a duplicate', async () => {
+  state.existing = {
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439015'),
+    requesterId: state.user._id,
+    status: 'pending'
+  }
+  const response = await request('/connections/requests/' + state.recipient._id, { method: 'POST' })
+  assert.equal(response.status, 409)
+  assert.equal(state.created, null)
 })
