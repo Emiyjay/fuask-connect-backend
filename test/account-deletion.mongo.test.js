@@ -4,6 +4,7 @@ const mongoose = require('mongoose')
 
 const User = require('../models/User')
 const Business = require('../models/Business')
+const AuditLog = require('../models/AuditLog')
 const NotificationOutbox = require('../models/NotificationOutbox')
 const Group = require('../models/Group')
 const Post = require('../models/Post')
@@ -39,6 +40,8 @@ test('account deletion removes authored content and references retained by other
   let otherPost
   let targetPost
   let outboxEvent
+  let actorAudit
+  let targetAudit
   try {
     target = await User.create(student())
     other = await User.create(student({
@@ -73,11 +76,39 @@ test('account deletion removes authored content and references retained by other
       status: 'approved'
     })
 
+    actorAudit = await AuditLog.create({
+      actor: target._id,
+      action: 'deletion-test-actor-' + suffix,
+      targetType: 'User',
+      targetId: other._id,
+      metadata: { private: 'remove with actor' },
+      ipAddress: '192.0.2.10'
+    })
+    targetAudit = await AuditLog.create({
+      actor: other._id,
+      action: 'deletion-test-target-' + suffix,
+      targetType: 'User',
+      targetId: target._id,
+      metadata: { retain: 'unrelated actor metadata' },
+      ipAddress: '192.0.2.11'
+    })
+
     const result = await deleteUserData(target._id)
     assert.equal(result.deleted, true)
     assert.equal(await User.exists({ _id: target._id }), null)
     assert.equal(await Post.exists({ _id: targetPost._id }), null)
     assert.equal(await NotificationOutbox.exists({ _id: outboxEvent._id }), null)
+
+    const anonymisedActorLog = await AuditLog.findById(actorAudit._id).lean()
+    assert.equal(anonymisedActorLog.actor, null)
+    assert.equal(anonymisedActorLog.targetId.toString(), other._id.toString())
+    assert.deepEqual(anonymisedActorLog.metadata, {})
+    assert.equal(anonymisedActorLog.ipAddress, null)
+    const retainedTargetLog = await AuditLog.findById(targetAudit._id).lean()
+    assert.equal(retainedTargetLog.actor.toString(), other._id.toString())
+    assert.equal(retainedTargetLog.targetId, null)
+    assert.deepEqual(retainedTargetLog.metadata, { retain: 'unrelated actor metadata' })
+    assert.equal(retainedTargetLog.ipAddress, '192.0.2.11')
 
     const retainedPost = await Post.findById(otherPost._id).lean()
     assert.deepEqual(
@@ -98,6 +129,7 @@ test('account deletion removes authored content and references retained by other
       otherPost ? Post.deleteOne({ _id: otherPost._id }) : Promise.resolve(),
       Business.deleteMany({ name: 'Retained test business ' + suffix }),
       NotificationOutbox.deleteMany({ eventKey: 'deletion-test:' + suffix }),
+      AuditLog.deleteMany({ action: { $in: ['deletion-test-actor-' + suffix, 'deletion-test-target-' + suffix] } }),
       Promise.resolve()
     ])
     await mongoose.disconnect()
