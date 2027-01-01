@@ -54,6 +54,9 @@ const userSchema = new mongoose.Schema({
   verificationOTP: { type: String, select: false },
   verificationOTPExpiry: { type: Date, select: false },
   verificationOTPAttempts: { type: Number, default: 0, select: false },
+  verificationOTPResendWindowStartedAt: { type: Date, select: false },
+  verificationOTPResendCount: { type: Number, default: 0, select: false },
+  verificationOTPLastSentAt: { type: Date, select: false },
   passwordResetOTP: { type: String, select: false },
   passwordResetOTPExpiry: { type: Date, select: false },
   passwordResetOTPAttempts: { type: Number, default: 0, select: false },
@@ -70,6 +73,9 @@ const userSchema = new mongoose.Schema({
       delete ret.verificationOTP
       delete ret.verificationOTPExpiry
       delete ret.verificationOTPAttempts
+      delete ret.verificationOTPResendWindowStartedAt
+      delete ret.verificationOTPResendCount
+      delete ret.verificationOTPLastSentAt
       delete ret.passwordResetOTP
       delete ret.passwordResetOTPExpiry
       delete ret.passwordResetOTPAttempts
