@@ -82,11 +82,11 @@ function createNotificationOutboxWorker({
             status: exhausted ? 'failed' : 'pending',
             nextAttemptAt: new Date(clock().getTime() + delay),
             lockedAt: null,
-            lastError: String(error.message || error).slice(0, 1000)
+            lastError: 'Notification delivery failed'
           }
         }
       )
-      logger.error('Notification outbox delivery failed:', job.eventKey, error.message || error)
+      logger.error('Notification outbox delivery failed.')
     }
     return true
   }
@@ -101,7 +101,7 @@ function createNotificationOutboxWorker({
         if (!processed) break
       }
     } catch (error) {
-      logger.error('Notification outbox worker error:', error.message || error)
+      logger.error('Notification outbox worker error.')
     } finally {
       running = false
     }
@@ -118,7 +118,7 @@ function startNotificationOutboxWorker() {
   timer = setInterval(defaultWorker.tick, POLL_INTERVAL_MS)
   timer.unref?.()
   defaultWorker.tick()
-  console.log('Notification outbox worker started')
+  console.info('Notification outbox worker started')
 }
 
 module.exports = {

@@ -71,14 +71,14 @@ test('worker schedules a failed delivery for retry with bounded backoff', async 
   const job = { _id: 'job-2', eventKey: 'event-2', attempts: 2, maxAttempts: 8 }
   const harness = makeHarness({
     job,
-    deliverJob: async () => { throw new Error('temporary provider failure') }
+    deliverJob: async () => { throw new Error('Notification delivery failed') }
   })
 
   assert.equal(await harness.worker.processOne(), true)
   const retry = harness.updates.find(item => item.operation === 'updateOne')
   assert.equal(retry.update.$set.status, 'pending')
   assert.equal(retry.update.$set.nextAttemptAt.toISOString(), '2026-12-26T12:00:10.000Z')
-  assert.equal(retry.update.$set.lastError, 'temporary provider failure')
+  assert.equal(retry.update.$set.lastError, 'Notification delivery failed')
   assert.equal(harness.errors.length, 1)
 })
 

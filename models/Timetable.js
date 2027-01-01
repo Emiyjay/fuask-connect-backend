@@ -15,7 +15,7 @@ const timetableSchema = new mongoose.Schema({
   endTime: { type: String, required: true },
   venue: { type: String, required: true, trim: true },
   lecturerName: { type: String, default: '', trim: true },
-  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
 }, { timestamps: true })
 
 timetableSchema.index({ deptCode: 1, level: 1, dayOfWeek: 1 })

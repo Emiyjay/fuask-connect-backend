@@ -36,27 +36,25 @@ async function request(path, ip) {
   }
 }
 
-test('authentication endpoints have independent limits and emit standard rate-limit headers', async () => {
+test('login and OTP verification are limited to five attempts per minute per IP', async () => {
   const ip = '198.51.100.240'
 
-  for (let attempt = 0; attempt < 10; attempt += 1) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
     const result = await request('/login', ip)
     assert.equal(result.status, 400, `login attempt ${attempt + 1} should reach validation`)
   }
 
   const blockedLogin = await request('/login', ip)
   assert.equal(blockedLogin.status, 429)
-  assert.equal(blockedLogin.headers.get('ratelimit-limit'), '10')
+  assert.equal(blockedLogin.headers.get('ratelimit-limit'), '5')
 
   // Exhausting the login allowance must not consume the verification allowance.
-  const firstVerification = await request('/verify', ip)
-  assert.equal(firstVerification.status, 400)
-
-  for (let attempt = 1; attempt < 10; attempt += 1) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
     const result = await request('/verify', ip)
     assert.equal(result.status, 400, `verification attempt ${attempt + 1} should reach validation`)
   }
 
   const blockedVerification = await request('/verify', ip)
   assert.equal(blockedVerification.status, 429)
+  assert.equal(blockedVerification.headers.get('ratelimit-limit'), '5')
 })

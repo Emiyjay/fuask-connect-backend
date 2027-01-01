@@ -1,28 +1,50 @@
 const dns = require('node:dns')
 dns.setDefaultResultOrder('ipv4first')
 
+require('dotenv').config()
+const { validateEnv } = require('./config/env')
+const runtime = validateEnv()
+
 const express = require('express')
 const cors = require('cors')
 const helmet = require('helmet')
 const rateLimit = require('express-rate-limit')
-require('dotenv').config()
-
 const connectDB = require('./config/db')
 const { startNotificationOutboxWorker } = require('./utils/notificationOutboxWorker')
+const { startCloudinaryCleanupWorker } = require('./utils/cloudinaryCleanupWorker')
 const sanitizeBody = require('./middleware/sanitize')
-const app = express()
+const { requestContext, errorHandler } = require('./middleware/requestContext')
 
+const app = express()
 app.set('trust proxy', 1)
-app.use(helmet())
+app.use(requestContext)
+app.use(helmet({
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+      upgradeInsecureRequests: runtime.isProduction ? [] : null
+    }
+  },
+  frameguard: { action: 'deny' },
+  noSniff: true,
+  hsts: { maxAge: 31536000, includeSubDomains: true }
+}))
 app.use(express.json({ limit: '10mb' }))
 app.use(sanitizeBody)
 
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:8081').split(',')
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.includes(origin)) callback(null, true)
-    else callback(new Error('Not allowed by CORS'))
-  }
+    // Native clients and server-to-server calls may omit Origin.
+    if (!origin || runtime.allowedOrigins.includes(origin)) return callback(null, true)
+    return callback(new Error('Origin is not allowed'))
+  },
+  methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  credentials: false
 }))
 
 app.use('/health', require('./routes/health'))
@@ -32,17 +54,9 @@ const globalLimiter = rateLimit({
   limit: 100,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many requests from this IP' }
+  message: { success: false, error: 'Too many requests from this IP' }
 })
 app.use(globalLimiter)
-
-connectDB()
-  .then(() => startNotificationOutboxWorker())
-  .catch(() => {
-    // Avoid logging raw driver/provider errors that may contain connection details.
-    console.error('Backend startup failed; inspect server configuration and internal diagnostics.')
-    process.exit(1)
-  })
 
 app.use('/api/auth', require('./routes/auth'))
 app.use('/api/admin', require('./routes/admin'))
@@ -60,15 +74,27 @@ app.use('/api/posts', require('./routes/posts'))
 app.use('/api/timetable', require('./routes/timetable'))
 app.use('/api/timetable-admin', require('./routes/timetable-admin'))
 
-app.get('/', (req, res) => {
+app.get('/', (_req, res) => {
   res.json({ success: true, message: 'FUASK Connect Backend Running', version: '1.0.0', university: 'Federal University of Applied Sciences, Kachia' })
 })
 
-// Do not reflect request URLs: query strings can contain sensitive parameters.
-app.use((req, res) => res.status(404).json({ success: false, error: 'Route not found' }))
+app.use((_req, res) => res.status(404).json({ success: false, error: 'Route not found' }))
+app.use(errorHandler)
 
-const PORT = process.env.PORT || 5000
-app.listen(PORT, () => {
-  console.log('FUASK Connect backend started.')
-  console.log(`Port: ${PORT}`)
-})
+async function start() {
+  try {
+    await connectDB()
+    await startNotificationOutboxWorker()
+    startCloudinaryCleanupWorker()
+    app.listen(runtime.port, () => {
+      console.info('FUASK Connect backend started.')
+    })
+  } catch (error) {
+    console.error('Backend startup failed. Check required configuration and service availability.')
+    process.exit(1)
+  }
+}
+
+if (require.main === module) start()
+
+module.exports = app

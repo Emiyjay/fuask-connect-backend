@@ -13,7 +13,7 @@ const announcementSchema = new mongoose.Schema({
   level: { type: String, default: null, trim: true },
   published: { type: Boolean, default: true },
   expiresAt: { type: Date, default: null },
-  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
 }, { timestamps: true })
 
 announcementSchema.index({ published: 1, createdAt: -1 })

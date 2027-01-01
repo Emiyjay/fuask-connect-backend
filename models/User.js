@@ -62,7 +62,22 @@ const userSchema = new mongoose.Schema({
   lastActive: { type: Date, default: Date.now }
 }, {
   timestamps: true,
-  toJSON: { virtuals: true },
+  toJSON: {
+    virtuals: true,
+    transform: (_doc, ret) => {
+      delete ret.passwordHash
+      delete ret.verificationOTP
+      delete ret.verificationOTPExpiry
+      delete ret.verificationOTPAttempts
+      delete ret.passwordResetOTP
+      delete ret.passwordResetOTPExpiry
+      delete ret.passwordResetOTPAttempts
+      delete ret.fcmToken
+      delete ret.tokenVersion
+      delete ret.__v
+      return ret
+    }
+  },
   toObject: { virtuals: true }
 })
 

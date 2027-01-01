@@ -10,7 +10,7 @@ const examScheduleSchema = new mongoose.Schema({
   startTime: { type: String, required: true },
   endTime: { type: String, required: true },
   venue: { type: String, required: true, trim: true },
-  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
 }, { timestamps: true })
 
 examScheduleSchema.index({ deptCode: 1, level: 1, examDate: 1 })

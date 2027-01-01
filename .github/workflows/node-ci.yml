@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - fix/admin-scope-boundary-hardening
+      - privacy/data-lifecycle-audit-rebased
   pull_request:
     branches:
       - main
@@ -12,18 +13,8 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      mongodb:
-        image: mongo:7
-        ports:
-          - 27017:27017
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 })'"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     env:
-      MONGODB_TEST_URI: mongodb://127.0.0.1:27017/fuask_connect_test
+      MONGODB_TEST_URI: mongodb://127.0.0.1:27017/fuask_connect_test?replicaSet=rs0
 
     steps:
       - name: Checkout
@@ -36,6 +27,32 @@ jobs:
 
       - name: Install dependencies
         run: npm install
+
+      - name: Start MongoDB replica set
+        run: |
+          docker run -d --name fuask-mongodb -p 27017:27017 mongo:7 --replSet rs0 --bind_ip_all
+          for attempt in {1..30}; do
+            if docker exec fuask-mongodb mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "MongoDB did not become ready."
+          docker logs fuask-mongodb
+          exit 1
+
+      - name: Initialise MongoDB replica set
+        run: |
+          docker exec fuask-mongodb mongosh "mongodb://127.0.0.1:27017/admin" --quiet --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]})'
+          for attempt in {1..30}; do
+            if docker exec fuask-mongodb mongosh "mongodb://127.0.0.1:27017/admin" --quiet --eval 'db.adminCommand({hello: 1}).isWritablePrimary' | grep -q true; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "MongoDB replica set did not become primary."
+          docker logs fuask-mongodb
+          exit 1
 
       - name: Check k6 script syntax
         run: node --input-type=module --check < load-tests/k6-read-baseline.js

@@ -45,6 +45,7 @@ No date-of-birth field, residential/home-address field, payment-card field, Stri
 | MongoDB provider | Application records described above, transmitted by the backend | Persistent application data store. |
 | Render | API requests and responses, including the data submitted to the backend | Backend hosting and processing. |
 | Vercel | Frontend application assets and web requests | Frontend hosting. No analytics or user-profile collection was identified in the frontend hosting code. |
+| Device dialer / WhatsApp (user-initiated) | Marketplace business contact number | When a user taps Call or WhatsApp, the number is passed to the device's selected dialer or WhatsApp handler. This is a user-initiated disclosure, not a background upload by FUASK Connect. |
 
 No Stripe, OpenAI, SendGrid, Twilio, AWS, Supabase or analytics integration was identified in the reviewed source. Provider-side operational logs, data residency, backup retention, subprocessors and account configuration require separate provider-console and contractual review.
 
@@ -68,11 +69,11 @@ Remaining logs should continue to be checked whenever new integrations are intro
 Implemented:
 - `GET /api/auth/me` returns a narrow profile projection instead of the full Mongoose document.
 - User JSON serialization removes authentication internals and the FCM token.
-- Existing student-directory and messaging-directory queries use explicit selected fields. Student directory responses omit activity timestamps and verification timestamps; material responses expose a per-request ownership flag rather than uploader IDs.
+- Existing student-directory and messaging-directory queries use explicit selected fields. Student directory responses omit activity timestamps and verification timestamps; material responses expose a per-request ownership flag instead of uploader IDs; marketplace and lost-and-found responses use allowlisted DTOs; unnecessary nested user IDs are omitted from administrative, announcement and report populations.
 - Push payloads no longer include direct-message sender names or group-post content.
 
 Residual review:
-- Some resource endpoints still return Mongoose resource documents (for example business listings, materials, lost-and-found records, posts, comments, groups and timetable records). Their resource IDs and operational metadata may be needed by the UI, but each endpoint should be converted to a role-aware DTO before production privacy sign-off.
+- Some resource endpoints still return Mongoose resource documents (notably posts, comments, groups, announcements and timetable records). Their resource IDs and operational metadata may be needed by the UI, but each endpoint should be converted to a role-aware DTO before production privacy sign-off. Post author IDs are currently retained because the feed uses them to initiate direct messages; this should eventually be replaced by a dedicated public user identifier.
 - Administrative report and audit endpoints intentionally expose selected identity details to authorised reviewers. Their access scope and purpose must remain restricted and audited.
 - Public marketplace contact numbers are disclosed to signed-in users. Listing owners should be clearly informed before publishing.
 
@@ -83,19 +84,42 @@ The new `DELETE /api/auth/account` endpoint requires an authenticated session, t
 - reports where the user is reporter, reported person or reviewer;
 - group memberships, follows and blocks;
 - lost-and-found items, business listings and uploaded learning materials;
-- materials and associated user-uploaded records; timetable documents and timetable/exam/announcement authorship is anonymised while institutional records are retained;
-- notifications and audit records attributed to the account are anonymised by clearing actor, target and metadata fields while retaining non-identifying action/time information.
+- notifications and reports involving the account;
+- audit records attributed to the account are anonymised by clearing actor, target and metadata fields while retaining non-identifying action/time information;
+- timetable documents and timetable/exam/announcement records are retained, but their uploader/creator references are cleared.
 
-Groups created by the account are retained with their creator reference cleared. The account and MongoDB records are deleted in a database transaction. Cloudinary deletion is attempted for associated uploaded assets after the database transaction. If an asset URL cannot be resolved or provider deletion fails, the API reports a pending-cleanup count; administrator follow-up is required. Backups and provider-side retention are not instantly erased by this endpoint.
+Groups created by the account are retained with their creator reference cleared. The account and MongoDB records are deleted in a database transaction. Cloudinary asset identifiers are written to a dedicated cleanup outbox in the same MongoDB transaction as account deletion. A background worker retries provider deletion with bounded exponential backoff, recovers stale processing locks, and treats an already-missing asset as successful cleanup. The queue stores only the Cloudinary public ID and resource type, not the original URL or deleted user's ID. After eight failed attempts, the job is marked failed for administrator review; the queue record remains available for operational inspection. Backups and provider-side retention are not instantly erased by this endpoint.
 
 ## 8. Open risks and production gates
 
 1. Replace web messaging private-key localStorage persistence with a reviewed secure browser key-storage design without breaking existing encrypted conversations.
 2. Move web JWT authentication to HttpOnly, Secure, SameSite cookies and add CSRF protections; sessionStorage remains JavaScript-readable.
 3. Complete response DTO/field allowlist review for all resource endpoints and verify that role-scoped endpoints reveal only necessary fields.
-4. Confirm Cloudinary deletion behaviour for image/raw resources and add retryable cleanup tracking rather than relying solely on a synchronous best-effort call.
-5. Define an approved retention policy for audit events, reports, messages, uploaded files and backups. Account deletion currently deletes user-attributed audit records; institutional/legal retention requirements may require a different anonymisation policy.
+4. Monitor failed Cloudinary cleanup outbox jobs and define an authenticated operational procedure for replaying or resolving exhausted jobs.
+5. Define an approved retention policy for audit events, reports, messages, uploaded files and backups. Account deletion currently anonymises user-attributed audit records; institutional/legal retention requirements must confirm this treatment.
 6. Review Render, Vercel, MongoDB, Resend, Cloudinary and Firebase provider settings, data-region, retention, access controls and data-processing terms.
-7. Add integration tests for account deletion and provider asset cleanup using a replica-set test database; verify that partial provider failures are surfaced without restoring the deleted account.
+7. Add provider-level integration coverage for Cloudinary image/raw deletion and verify the operational replay procedure for exhausted cleanup jobs.
 
 This is a source-code audit and remediation record, not a legal compliance certification or a claim that provider-side copies and backups have already been purged.
+
+
+## 9. Runtime configuration and transport safeguards
+
+The backend validates required configuration before loading route modules or opening the HTTP listener. Startup fails with the names of missing variables when any required value is absent:
+
+- MONGODB_URI
+- JWT_SECRET (minimum 32 characters; placeholder values rejected)
+- RESEND_API_KEY and EMAIL_FROM
+- CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET
+
+FIREBASE_SERVICE_ACCOUNT is optional; when absent, push notifications are disabled with a configuration warning. PORT defaults to 5000 and JWT_EXPIRES_IN defaults to 7d. Development may use http://localhost:8081 as the CORS fallback. Production must explicitly set ALLOWED_ORIGINS to exact HTTPS origins; wildcard origins and a missing production allowlist are rejected. DEBUG defaults to off and is rejected when enabled in production.
+
+Production database connections explicitly enable TLS. Production startup also rejects local database hosts and MongoDB URLs without username/password credentials. The application cannot verify MongoDB Atlas network-access rules or whether a database port is publicly reachable; those controls must be confirmed in the database provider console. Restrict ingress to the backend provider's required egress addresses where supported, keep database authentication enabled, and do not expose a database port publicly.
+
+Helmet is configured for X-Content-Type-Options: nosniff, X-Frame-Options: DENY, one-year HSTS, and a Content Security Policy with scripts restricted to 'self'. CORS permits the configured frontend origins and requests without an Origin header for native/server clients; browser origins outside the allowlist are rejected.
+
+Authentication route limits are independent per endpoint and IP: login and OTP verification are limited to five attempts per minute; password-reset request and OTP resend are limited to three per hour; registration is limited to five per hour; and reset-password submission is limited to five per minute. A broader API limiter remains in place.
+
+Every request receives an X-Correlation-ID. JSON error responses include the same correlation ID; server errors are replaced with a generic message. Unhandled exception details are written only to server-side logs. Route-level catches continue to return generic messages, and the response middleware prevents their 500 response bodies from leaking internal details.
+
+The source review covered backend route and utility modules and selected frontend application/authentication modules. No test/debug/backdoor/seed endpoint or TODO/FIXME marker was found in the inspected route and utility files. This source review does not prove provider-side database ingress, production environment values, or all deployment logs are correctly configured.
