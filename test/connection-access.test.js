@@ -23,7 +23,7 @@ test('blocks deny messaging even when an accepted connection or old conversation
 
 test('accepted connections can message', async () => {
   Block.exists = async () => null
-  Connection.findOne = () => ({ select: async () => ({ _id: 'accepted' }) })
+  Connection.findOne = () => ({ select: async () => ({ status: 'accepted' }) })
   Message.exists = async () => { throw new Error('legacy lookup should not run') }
   assert.equal(await canMessage(firstId, secondId), true)
 })
