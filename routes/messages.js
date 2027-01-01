@@ -642,6 +642,12 @@ router.post('/:userId/block', protect, async (req, res) => {
       message: 'User blocked'
     })
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        error: 'Already blocked'
+      })
+    }
     console.error('Internal operation failed')
     res.status(500).json({
       success: false,
