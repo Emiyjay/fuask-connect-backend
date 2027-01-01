@@ -5,6 +5,7 @@ const router = express.Router()
 
 const User = require('../models/User')
 const Connection = require('../models/Connection')
+const Block = require('../models/Block')
 const { protect } = require('../middleware/auth')
 const { pairKeyFor, isBlockedEitherWay } = require('../utils/connectionAccess')
 
@@ -65,10 +66,22 @@ router.get('/discover', async (req, res) => {
       pairKey: { $in: ids.map(id => pairKeyFor(req.user._id, id)) }
     }).select('requesterId recipientId status') : []
     const byPair = new Map(existing.map(item => [pairKeyFor(item.requesterId, item.recipientId), item]))
+    const blocked = ids.length ? await Block.find({
+      $or: [
+        { blockerId: req.user._id, blockedUserId: { $in: ids } },
+        { blockedUserId: req.user._id, blockerId: { $in: ids } }
+      ]
+    }).select('blockerId blockedUserId') : []
+    const blockedIds = new Set(blocked.map(item =>
+      item.blockerId.toString() === req.user._id.toString()
+        ? item.blockedUserId.toString()
+        : item.blockerId.toString()
+    ))
     const data = users.map(user => {
       const relation = byPair.get(pairKeyFor(req.user._id, user._id))
       let connectionStatus = 'none'
-      if (relation?.status === 'accepted') connectionStatus = 'connected'
+      if (blockedIds.has(user._id.toString())) connectionStatus = 'unavailable'
+      else if (relation?.status === 'accepted') connectionStatus = 'connected'
       else if (relation?.status === 'pending') connectionStatus = relation.requesterId.toString() === req.user._id.toString() ? 'sent' : 'received'
       return { ...publicUser(user), connectionStatus }
     })
@@ -195,10 +208,21 @@ router.get('/', async (req, res) => {
     const users = await User.find({ _id: { $in: otherIds }, accountStatus: 'active', isVerified: true })
       .select('displayName role department faculty enrollmentYear programDuration')
     const byId = new Map(users.map(user => [user._id.toString(), user]))
+    const blocked = otherIds.length ? await Block.find({
+      $or: [
+        { blockerId: req.user._id, blockedUserId: { $in: otherIds } },
+        { blockedUserId: req.user._id, blockerId: { $in: otherIds } }
+      ]
+    }).select('blockerId blockedUserId') : []
+    const blockedIds = new Set(blocked.map(item =>
+      item.blockerId.toString() === req.user._id.toString()
+        ? item.blockedUserId.toString()
+        : item.blockerId.toString()
+    ))
     const data = links.map(item => {
       const id = item.requesterId.toString() === req.user._id.toString() ? item.recipientId : item.requesterId
       const user = byId.get(id.toString())
-      return user ? { connectionId: item._id, connectedAt: item.respondedAt, user: publicUser(user) } : null
+      return user && !blockedIds.has(id.toString()) ? { connectionId: item._id, connectedAt: item.respondedAt, user: publicUser(user) } : null
     }).filter(Boolean)
     res.json({ success: true, count: data.length, data })
   } catch {
