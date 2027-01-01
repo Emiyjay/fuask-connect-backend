@@ -684,7 +684,7 @@ router.patch('/profile-photo', protect, ...uploadField('avatar', 'fuask-connect/
         throw error
       }
 
-      const oldAsset = cloudinaryImageAsset(account.profileImageUrl)
+      const oldAsset = cloudinaryAsset(account.profileImageUrl)
       if (oldAsset && oldAsset.publicId !== newPublicId) {
         const assetKey = oldAsset.resourceType + ':' + oldAsset.publicId
         await CloudinaryCleanupOutbox.updateOne(
