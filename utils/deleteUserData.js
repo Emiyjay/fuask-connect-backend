@@ -6,6 +6,8 @@ const AuditLog = require('../models/AuditLog')
 const Block = require('../models/Block')
 const Business = require('../models/Business')
 const Comment = require('../models/Comment')
+const Connection = require('../models/Connection')
+const MediaAttachment = require('../models/MediaAttachment')
 const ExamSchedule = require('../models/ExamSchedule')
 const Follow = require('../models/Follow')
 const Group = require('../models/Group')
@@ -84,6 +86,8 @@ async function deleteUserData(userId) {
       // Remove the deleted account from reactions on posts owned by other users.
       await Post.updateMany({ likes: id }, { $pull: { likes: id } }).session(session)
       await Message.deleteMany({ $or: [{ senderId: id }, { receiverId: id }] }).session(session)
+      await MediaAttachment.deleteMany({ $or: [{ senderId: id }, { receiverId: id }] }).session(session)
+      await Connection.deleteMany({ $or: [{ requesterId: id }, { recipientId: id }] }).session(session)
       await Notification.deleteMany({ recipient: id }).session(session)
       // Pending announcement jobs retain a snapshot of the creator reference.
       await NotificationOutbox.deleteMany({ 'payload.createdBy': id }).session(session)
