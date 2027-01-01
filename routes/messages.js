@@ -10,6 +10,8 @@ const Report = require('../models/Report')
 const Block = require('../models/Block')
 const { protect } = require('../middleware/auth')
 const { sendPushNotification } = require('../utils/sendPush')
+const { isValidNaClPublicKey } = require('../utils/validatePublicKey')
+const { registerPublicKey } = require('../utils/registerPublicKey')
 const { canMessage } = require('../utils/connectionAccess')
 const { isValidEncryptedMediaEnvelope, MAX_MEDIA_BYTES } = require('../utils/validateMediaEnvelope')
 
@@ -55,13 +57,20 @@ router.put('/public-key', protect, async (req, res) => {
   try {
     const { publicKey } = req.body
 
-    if (typeof publicKey !== 'string' || !publicKey.trim()) {
-      return res.status(400).json({ success: false, error: 'publicKey is required' })
+    if (!isValidNaClPublicKey(publicKey)) {
+      return res.status(400).json({
+        success: false,
+        error: 'publicKey must be a valid 32-byte base64-encoded NaCl public key'
+      })
     }
 
-    await User.findByIdAndUpdate(req.user._id, {
-      publicKey: publicKey.trim()
-    })
+    const registered = await registerPublicKey(User, req.user._id, publicKey)
+    if (!registered) {
+      return res.status(409).json({
+        success: false,
+        error: 'A different messaging key is already registered. Key replacement requires an explicit recovery process.'
+      })
+    }
 
     res.status(200).json({ success: true, message: 'Public key saved' })
   } catch (error) {
@@ -84,10 +93,10 @@ router.get('/public-key/:userId', protect, async (req, res) => {
 
     const user = await User.findById(userId).select('publicKey displayName')
 
-    if (!user || !user.publicKey) {
+    if (!user || !isValidNaClPublicKey(user.publicKey)) {
       return res.status(404).json({
         success: false,
-        error: 'This user has no public key registered yet'
+        error: 'This user has no valid public key registered yet'
       })
     }
 
