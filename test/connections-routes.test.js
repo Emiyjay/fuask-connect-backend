@@ -22,7 +22,7 @@ function queryResult(value) {
   return {
     select() { return this },
     sort() { return this },
-    limit() { return this },
+    limit(value) { state.discoveryLimit = value; return this },
     then(resolve, reject) { return Promise.resolve(value).then(resolve, reject) }
   }
 }
@@ -127,6 +127,7 @@ test.beforeEach(() => {
   state.relations = []
   state.blocks = []
   state.discoveryFilter = null
+  state.discoveryLimit = null
   state.relationFilter = null
   state.blockFilter = null
   state.blocked = false
@@ -351,4 +352,22 @@ test('request creation converts a duplicate-key race into conflict', async () =>
   } finally {
     Connection.create = original
   }
+})
+
+test('discovery rejects search terms longer than 60 characters before querying users', async () => {
+  const response = await request('/connections/discover?q=' + 'a'.repeat(61))
+  assert.equal(response.status, 400)
+  assert.equal(state.discoveryFilter, null)
+})
+
+test('discovery clamps requested result limits to the supported maximum of 40', async () => {
+  const response = await request('/connections/discover?limit=500')
+  assert.equal(response.status, 200)
+  assert.equal(state.discoveryLimit, 40)
+})
+
+test('discovery clamps zero or invalid result limits to the default of 20', async () => {
+  const response = await request('/connections/discover?limit=0')
+  assert.equal(response.status, 200)
+  assert.equal(state.discoveryLimit, 20)
 })
