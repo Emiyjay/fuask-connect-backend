@@ -14,6 +14,8 @@ const state = {
   discoveredUsers: [],
   connectedUsers: [],
   connectionLinks: [],
+  incomingRequests: [],
+  outgoingRequests: [],
   userFindFilters: [],
   relations: [],
   blocks: [],
@@ -25,6 +27,7 @@ const state = {
 function queryResult(value) {
   return {
     select() { return this },
+    populate() { return this },
     sort() { return this },
     limit(value) { state.discoveryLimit = value; return this },
     then(resolve, reject) { return Promise.resolve(value).then(resolve, reject) }
@@ -45,6 +48,8 @@ const Connection = {
   find(filter) {
     state.relationFilter = filter
     if (filter?.status === 'accepted' && filter?.$or) return queryResult(state.connectionLinks)
+    if (filter?.status === 'pending' && filter?.recipientId) return queryResult(state.incomingRequests)
+    if (filter?.status === 'pending' && filter?.requesterId) return queryResult(state.outgoingRequests)
     return queryResult(state.relations)
   },
   findOne(filter) {
@@ -138,6 +143,8 @@ test.beforeEach(() => {
   state.discoveredUsers = []
   state.connectedUsers = []
   state.connectionLinks = []
+  state.incomingRequests = []
+  state.outgoingRequests = []
   state.userFindFilters = []
   state.relations = []
   state.blocks = []
@@ -518,4 +525,54 @@ test('connection removal returns not found when no accepted relationship exists'
   } finally {
     Connection.findOneAndUpdate = original
   }
+})
+
+test('request listing separates incoming and outgoing pending requests with public user fields', async () => {
+  const incomingPeer = {
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd79943902b'),
+    displayName: 'Incoming Student',
+    role: 'student',
+    department: 'Cybersecurity'
+  }
+  const outgoingPeer = {
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd79943902c'),
+    displayName: 'Outgoing Student',
+    role: 'student',
+    faculty: 'Computing'
+  }
+  state.incomingRequests = [{
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd79943902d'),
+    requesterId: incomingPeer,
+    createdAt: new Date('2026-12-31T08:00:00Z')
+  }]
+  state.outgoingRequests = [{
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd79943902e'),
+    recipientId: outgoingPeer,
+    createdAt: new Date('2026-12-31T09:00:00Z')
+  }]
+  const response = await request('/connections/requests')
+  assert.equal(response.status, 200)
+  assert.equal(response.body.data.incoming.length, 1)
+  assert.equal(response.body.data.outgoing.length, 1)
+  assert.equal(response.body.data.incoming[0].user.displayName, 'Incoming Student')
+  assert.equal(response.body.data.outgoing[0].user.displayName, 'Outgoing Student')
+  assert.equal(String(state.relationFilter.recipientId), String(state.user._id))
+  assert.equal(state.relationFilter.status, 'pending')
+})
+
+test('request listing omits pending records whose populated peer account is unavailable', async () => {
+  state.incomingRequests = [{
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd79943902f'),
+    requesterId: null,
+    createdAt: new Date()
+  }]
+  state.outgoingRequests = [{
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439030'),
+    recipientId: null,
+    createdAt: new Date()
+  }]
+  const response = await request('/connections/requests')
+  assert.equal(response.status, 200)
+  assert.deepEqual(response.body.data.incoming, [])
+  assert.deepEqual(response.body.data.outgoing, [])
 })
