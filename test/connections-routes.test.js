@@ -55,9 +55,13 @@ const Connection = {
   async findOneAndUpdate(filter, update, options) {
     state.updateCalls += 1
     state.updateFilter = filter
-    return state.pending && filter.status === 'pending'
-      ? { _id: state.pending._id, status: update.$set.status }
-      : null
+    if (filter.status === 'pending' && state.pending) {
+      return { _id: state.pending._id, status: update.$set.status }
+    }
+    if (filter.status?.$in?.includes(state.existing?.status)) {
+      return { ...state.existing, ...update.$set }
+    }
+    return null
   }
 }
 const Block = {
@@ -291,4 +295,60 @@ test('discovery hides blocked relationships by returning unavailable status', as
   assert.equal(response.status, 200)
   assert.equal(response.body.data[0].connectionStatus, 'unavailable')
   assert.equal(state.blockFilter.$or.length, 2)
+})
+
+test('request creation rejects an already accepted connection', async () => {
+  state.existing = {
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439018'),
+    requesterId: state.user._id,
+    status: 'accepted'
+  }
+  const response = await request('/connections/requests/' + state.recipient._id, { method: 'POST' })
+  assert.equal(response.status, 409)
+  assert.match(response.body.error, /already connected/i)
+  assert.equal(state.created, null)
+  assert.equal(state.updateCalls, 0)
+})
+
+test('request creation tells the recipient to respond to an incoming pending request', async () => {
+  state.existing = {
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439019'),
+    requesterId: state.recipient._id,
+    status: 'pending'
+  }
+  const response = await request('/connections/requests/' + state.recipient._id, { method: 'POST' })
+  assert.equal(response.status, 409)
+  assert.match(response.body.error, /already sent you a request/i)
+  assert.equal(state.created, null)
+})
+
+test('request creation atomically reopens a declined connection', async () => {
+  state.existing = {
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd79943901a'),
+    requesterId: state.recipient._id,
+    recipientId: state.user._id,
+    status: 'declined'
+  }
+  const response = await request('/connections/requests/' + state.recipient._id, { method: 'POST' })
+  assert.equal(response.status, 201)
+  assert.equal(response.body.data.status, 'pending')
+  assert.equal(state.updateCalls, 1)
+  assert.deepEqual(state.updateFilter.status, { $in: ['declined', 'cancelled', 'removed'] })
+  assert.equal(String(state.updateFilter._id), String(state.existing._id))
+})
+
+test('request creation converts a duplicate-key race into conflict', async () => {
+  const original = Connection.create
+  Connection.create = async () => {
+    const error = new Error('duplicate pair key')
+    error.code = 11000
+    throw error
+  }
+  try {
+    const response = await request('/connections/requests/' + state.recipient._id, { method: 'POST' })
+    assert.equal(response.status, 409)
+    assert.match(response.body.error, /already exists/i)
+  } finally {
+    Connection.create = original
+  }
 })
