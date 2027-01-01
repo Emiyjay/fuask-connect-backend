@@ -1,5 +1,6 @@
 const Connection = require('../models/Connection')
 const Block = require('../models/Block')
+const Message = require('../models/Message')
 
 function pairKeyFor(firstId, secondId) {
   return [String(firstId), String(secondId)].sort().join(':')
@@ -23,9 +24,22 @@ async function isBlockedEitherWay(firstId, secondId) {
   return Boolean(block)
 }
 
+async function hasLegacyConversation(firstId, secondId) {
+  // Preserve access to conversations created before connection requests existed.
+  // New conversations still require an accepted connection.
+  const existing = await Message.exists({
+    $or: [
+      { senderId: firstId, receiverId: secondId },
+      { senderId: secondId, receiverId: firstId }
+    ]
+  })
+  return Boolean(existing)
+}
+
 async function canMessage(firstId, secondId) {
   if (await isBlockedEitherWay(firstId, secondId)) return false
-  return hasAcceptedConnection(firstId, secondId)
+  if (await hasAcceptedConnection(firstId, secondId)) return true
+  return hasLegacyConversation(firstId, secondId)
 }
 
 module.exports = { pairKeyFor, hasAcceptedConnection, isBlockedEitherWay, canMessage }
