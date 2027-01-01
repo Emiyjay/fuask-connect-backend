@@ -6,6 +6,7 @@ const { protect } = require('../middleware/auth')
 const User = require('../models/User')
 const Course = require('../models/Course')
 const CourseEnrollment = require('../models/CourseEnrollment')
+const AcademicPeriod = require('../models/AcademicPeriod')
 const Group = require('../models/Group')
 const GroupMembership = require('../models/GroupMembership')
 const { recordAudit } = require('../utils/audit')
@@ -67,6 +68,41 @@ router.get('/courses', async (req, res) => {
   }
 })
 
+// Set the one current session/semester used for all course-group access checks.
+router.put('/period', async (req, res) => {
+  try {
+    const { academicSession, semester } = req.body
+    if (typeof academicSession !== 'string' || !/^\\d{4}-\\d{4}$/.test(academicSession.trim()) ||
+        !['first', 'second'].includes(semester)) {
+      return res.status(400).json({ success: false, error: 'Valid academicSession (YYYY-YYYY) and semester are required' })
+    }
+    const period = await AcademicPeriod.findOneAndUpdate(
+      { key: 'current' },
+      { $set: { academicSession: academicSession.trim(), semester, updatedBy: req.user._id } },
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+    )
+    await recordAudit({
+      actor: req.user._id, action: 'academic.period.updated',
+      targetType: 'AcademicPeriod', targetId: period._id,
+      metadata: { academicSession: period.academicSession, semester: period.semester }
+    })
+    return res.json({ success: true, data: period })
+  } catch (error) {
+    console.error('Academic period update failed')
+    return res.status(500).json({ success: false, error: 'Failed to update academic period' })
+  }
+})
+
+router.get('/period', async (req, res) => {
+  try {
+    const period = await AcademicPeriod.findOne({ key: 'current' })
+    return res.json({ success: true, data: period })
+  } catch (error) {
+    console.error('Academic period lookup failed')
+    return res.status(500).json({ success: false, error: 'Failed to fetch academic period' })
+  }
+})
+
 // The administrator verifies a student's official registration against FUASK's internal record.
 router.post('/enrollments', async (req, res) => {
   try {
@@ -79,6 +115,11 @@ router.post('/enrollments', async (req, res) => {
         !/^\d{4}-\d{4}$/.test(session) ||
         !['first', 'second'].includes(semester)) {
       return res.status(400).json({ success: false, error: 'Valid matricNumber, courseCode, academicSession (YYYY-YYYY) and semester are required' })
+    }
+
+    const period = await AcademicPeriod.findOne({ key: 'current' })
+    if (!period || period.academicSession !== session || period.semester !== semester) {
+      return res.status(409).json({ success: false, error: 'Registration must match the currently configured academic session and semester' })
     }
 
     const [student, course] = await Promise.all([
