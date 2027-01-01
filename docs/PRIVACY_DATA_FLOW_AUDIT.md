@@ -88,17 +88,17 @@ The new `DELETE /api/auth/account` endpoint requires an authenticated session, t
 - audit records attributed to the account are anonymised by clearing actor, target and metadata fields while retaining non-identifying action/time information;
 - timetable documents and timetable/exam/announcement records are retained, but their uploader/creator references are cleared.
 
-Groups created by the account are retained with their creator reference cleared. The account and MongoDB records are deleted in a database transaction. Cloudinary deletion is attempted for associated uploaded assets after the database transaction. If an asset URL cannot be resolved or provider deletion fails, the API reports a pending-cleanup count; administrator follow-up is required. Backups and provider-side retention are not instantly erased by this endpoint.
+Groups created by the account are retained with their creator reference cleared. The account and MongoDB records are deleted in a database transaction. Cloudinary asset identifiers are written to a dedicated cleanup outbox in the same MongoDB transaction as account deletion. A background worker retries provider deletion with bounded exponential backoff, recovers stale processing locks, and treats an already-missing asset as successful cleanup. The queue stores only the Cloudinary public ID and resource type, not the original URL or deleted user's ID. After eight failed attempts, the job is marked failed for administrator review; the queue record remains available for operational inspection. Backups and provider-side retention are not instantly erased by this endpoint.
 
 ## 8. Open risks and production gates
 
 1. Replace web messaging private-key localStorage persistence with a reviewed secure browser key-storage design without breaking existing encrypted conversations.
 2. Move web JWT authentication to HttpOnly, Secure, SameSite cookies and add CSRF protections; sessionStorage remains JavaScript-readable.
 3. Complete response DTO/field allowlist review for all resource endpoints and verify that role-scoped endpoints reveal only necessary fields.
-4. Confirm Cloudinary deletion behaviour for image/raw resources and add retryable cleanup tracking rather than relying solely on a synchronous best-effort call.
+4. Monitor failed Cloudinary cleanup outbox jobs and define an authenticated operational procedure for replaying or resolving exhausted jobs.
 5. Define an approved retention policy for audit events, reports, messages, uploaded files and backups. Account deletion currently anonymises user-attributed audit records; institutional/legal retention requirements must confirm this treatment.
 6. Review Render, Vercel, MongoDB, Resend, Cloudinary and Firebase provider settings, data-region, retention, access controls and data-processing terms.
-7. Add integration tests for account deletion and provider asset cleanup using a replica-set test database; verify that partial provider failures are surfaced without restoring the deleted account.
+7. Add provider-level integration coverage for Cloudinary image/raw deletion and verify the operational replay procedure for exhausted cleanup jobs.
 
 This is a source-code audit and remediation record, not a legal compliance certification or a claim that provider-side copies and backups have already been purged.
 
