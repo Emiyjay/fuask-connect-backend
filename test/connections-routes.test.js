@@ -98,6 +98,18 @@ test('connection routes reject non-student and unverified accounts before handle
   assert.equal(verificationResponse.status, 403)
 })
 
+test('request creation rejects malformed recipient IDs before database access', async () => {
+  const response = await request('/connections/requests/not-an-object-id', { method: 'POST' })
+  assert.equal(response.status, 400)
+  assert.equal(state.updateCalls, 0)
+})
+
+test('request creation rejects self-connection attempts before database access', async () => {
+  const response = await request('/connections/requests/' + state.user._id, { method: 'POST' })
+  assert.equal(response.status, 400)
+  assert.equal(state.updateCalls, 0)
+})
+
 test('accept rejects malformed request IDs without querying or updating', async () => {
   const response = await request('/connections/requests/not-an-object-id/accept', { method: 'POST' })
   assert.equal(response.status, 400)
