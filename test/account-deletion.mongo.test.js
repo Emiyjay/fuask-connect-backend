@@ -6,6 +6,7 @@ const User = require('../models/User')
 const Business = require('../models/Business')
 const AuditLog = require('../models/AuditLog')
 const NotificationOutbox = require('../models/NotificationOutbox')
+const CloudinaryCleanupOutbox = require('../models/CloudinaryCleanupOutbox')
 const Group = require('../models/Group')
 const Post = require('../models/Post')
 const { deleteUserData } = require('../utils/deleteUserData')
@@ -39,6 +40,7 @@ test('account deletion removes authored content and references retained by other
   let group
   let otherPost
   let targetPost
+  let targetBusiness
   let outboxEvent
   let actorAudit
   let targetAudit
@@ -65,6 +67,15 @@ test('account deletion removes authored content and references retained by other
       eventKey: 'deletion-test:' + suffix,
       type: 'announcement',
       payload: { _id: new mongoose.Types.ObjectId(), createdBy: target._id, title: 'Test announcement' }
+    })
+    targetBusiness = await Business.create({
+      submittedBy: target._id,
+      name: 'Deleted account business ' + suffix,
+      description: 'Uploaded asset cleanup test.',
+      location: 'FUASK test campus',
+      contactPhone: '08000000001',
+      imageUrl: 'https://res.cloudinary.com/fuask/image/upload/v1234567890/deletion-test/' + suffix + '.jpg',
+      status: 'pending'
     })
     const verifiedBusiness = await Business.create({
       submittedBy: other._id,
@@ -98,6 +109,11 @@ test('account deletion removes authored content and references retained by other
     assert.equal(await User.exists({ _id: target._id }), null)
     assert.equal(await Post.exists({ _id: targetPost._id }), null)
     assert.equal(await NotificationOutbox.exists({ _id: outboxEvent._id }), null)
+    const cleanupJob = await CloudinaryCleanupOutbox.findOne({ assetKey: 'image:deletion-test/' + suffix }).lean()
+    assert.ok(cleanupJob)
+    assert.equal(cleanupJob.publicId, 'deletion-test/' + suffix)
+    assert.equal(cleanupJob.resourceType, 'image')
+    assert.equal(cleanupJob.status, 'pending')
 
     const anonymisedActorLog = await AuditLog.findById(actorAudit._id).lean()
     assert.equal(anonymisedActorLog.actor, null)
@@ -126,8 +142,10 @@ test('account deletion removes authored content and references retained by other
       otherId ? User.deleteOne({ _id: otherId }) : Promise.resolve(),
       group ? Group.deleteOne({ _id: group._id }) : Promise.resolve(),
       targetPost ? Post.deleteOne({ _id: targetPost._id }) : Promise.resolve(),
+      targetBusiness ? Business.deleteOne({ _id: targetBusiness._id }) : Promise.resolve(),
       otherPost ? Post.deleteOne({ _id: otherPost._id }) : Promise.resolve(),
       Business.deleteMany({ name: 'Retained test business ' + suffix }),
+      CloudinaryCleanupOutbox.deleteMany({ assetKey: 'image:deletion-test/' + suffix }),
       NotificationOutbox.deleteMany({ eventKey: 'deletion-test:' + suffix }),
       AuditLog.deleteMany({ action: { $in: ['deletion-test-actor-' + suffix, 'deletion-test-target-' + suffix] } }),
       Promise.resolve()
