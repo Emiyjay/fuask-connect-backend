@@ -124,7 +124,7 @@ router.post('/course/join', protect, async (req, res) => {
     if (!group) {
       group = await Group.create({
         type: 'course',
-        name: `${cleanedCode} � Course Group`,
+        name: `${cleanedCode} - Course Group`,
         courseCode: cleanedCode,
         isPublic: true
       })
