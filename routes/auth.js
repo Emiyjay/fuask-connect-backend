@@ -28,25 +28,9 @@ const { syncStudentGroups, syncStaffGroups } = require('../utils/groupSync')
 const { protect } = require('../middleware/auth')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
 const validateEmail = require('../utils/validateEmail')
-const { deleteUserData } = require('../utils/deleteUserData')
+const { deleteUserData, cloudinaryAsset } = require('../utils/deleteUserData')
 
 
-
-function cloudinaryImageAsset(url) {
-  if (typeof url !== 'string') return null
-  try {
-    const parsed = new URL(url)
-    if (!(parsed.hostname === 'cloudinary.com' || parsed.hostname.endsWith('.cloudinary.com'))) return null
-    const match = parsed.pathname.match(/\\/image\\/upload\\/(.+)$/)
-    if (!match) return null
-    const parts = match[1].split('/')
-    const versionIndex = parts.findIndex(part => /^v\\d+$/.test(part))
-    if (versionIndex < 0 || versionIndex === parts.length - 1) return null
-    return { publicId: parts.slice(versionIndex + 1).join('/').replace(/\\.[^.]+$/, ''), resourceType: 'image' }
-  } catch {
-    return null
-  }
-}
 
 function generateOTP() {
   return crypto.randomInt(100000, 1000000).toString()
