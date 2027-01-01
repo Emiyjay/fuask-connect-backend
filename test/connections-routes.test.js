@@ -21,7 +21,7 @@ const Connection = {
     state.updateCalls += 1
     state.updateFilter = filter
     return state.pending && filter.status === 'pending'
-      ? { _id: state.pending._id, status: 'accepted' }
+      ? { _id: state.pending._id, status: update.$set.status }
       : null
   }
 }
@@ -119,6 +119,31 @@ test('accept scopes lookup to the recipient and pending status, then conditional
   assert.equal(String(state.updateFilter._id), String(state.pending._id))
   assert.equal(String(state.updateFilter.recipientId), String(state.user._id))
   assert.equal(state.updateFilter.status, 'pending')
+})
+
+test('decline is restricted to the intended recipient and pending requests', async () => {
+  const response = await request('/connections/requests/' + state.pending._id + '/decline', { method: 'POST' })
+  assert.equal(response.status, 200)
+  assert.equal(response.body.data.status, 'declined')
+  assert.equal(String(state.updateFilter.recipientId), String(state.user._id))
+  assert.equal(state.updateFilter.status, 'pending')
+  assert.equal(state.updateFilter.requesterId, undefined)
+})
+
+test('cancel is restricted to the original requester and pending requests', async () => {
+  state.user = { ...state.user, _id: state.pending.requesterId }
+  const response = await request('/connections/requests/' + state.pending._id, { method: 'DELETE' })
+  assert.equal(response.status, 200)
+  assert.equal(response.body.data.status, 'cancelled')
+  assert.equal(String(state.updateFilter.requesterId), String(state.user._id))
+  assert.equal(state.updateFilter.status, 'pending')
+  assert.equal(state.updateFilter.recipientId, undefined)
+})
+
+test('decline rejects a malformed request ID without updating', async () => {
+  const response = await request('/connections/requests/invalid/decline', { method: 'POST' })
+  assert.equal(response.status, 400)
+  assert.equal(state.updateCalls, 0)
 })
 
 test('accept returns conflict when the pending request changes before the atomic update', async () => {
