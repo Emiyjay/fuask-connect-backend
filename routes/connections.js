@@ -17,6 +17,12 @@ const requestLimiter = rateLimit({
 })
 
 router.use(protect)
+router.use((req, res, next) => {
+  if (req.user.role !== 'student' || !req.user.isVerified) {
+    return res.status(403).json({ success: false, error: 'Verified student accounts only' })
+  }
+  next()
+})
 
 function validId(value) {
   return mongoose.isValidObjectId(value)
