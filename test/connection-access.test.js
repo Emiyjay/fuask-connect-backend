@@ -16,7 +16,7 @@ const originals = {
 
 test('blocks deny messaging even when an accepted connection or old conversation exists', async () => {
   Block.exists = async () => ({ _id: 'blocked' })
-  Connection.findOne = () => ({ select: async () => ({ _id: 'accepted' }) })
+  Connection.findOne = () => ({ select: async () => ({ status: 'accepted' }) })
   Message.exists = async () => ({ _id: 'old-message' })
   assert.equal(await canMessage(firstId, secondId), false)
 })
@@ -33,6 +33,14 @@ test('existing conversations remain accessible during connection rollout', async
   Connection.findOne = () => ({ select: async () => null })
   Message.exists = async () => ({ _id: 'old-message' })
   assert.equal(await canMessage(firstId, secondId), true)
+})
+
+
+test('removed or declined connections cannot use the legacy-conversation fallback', async () => {
+  Block.exists = async () => null
+  Connection.findOne = () => ({ select: async () => ({ status: 'removed' }) })
+  Message.exists = async () => ({ _id: 'old-message' })
+  assert.equal(await canMessage(firstId, secondId), false)
 })
 
 test('new conversations require an accepted connection', async () => {
