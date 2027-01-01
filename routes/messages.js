@@ -13,6 +13,7 @@ const { sendPushNotification } = require('../utils/sendPush')
 const { isValidNaClPublicKey } = require('../utils/validatePublicKey')
 const { registerPublicKey } = require('../utils/registerPublicKey')
 const { canMessage } = require('../utils/connectionAccess')
+const { isValidEncryptedMediaEnvelope, MAX_MEDIA_BYTES } = require('../utils/validateMediaEnvelope')
 
 const messageLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -31,7 +32,6 @@ const mediaLimiter = rateLimit({
   legacyHeaders: false,
   message: { success: false, error: 'Too many media uploads. Try again later.' }
 })
-const MAX_MEDIA_BYTES = 3 * 1024 * 1024
 const ALLOWED_MEDIA_TYPES = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'image/gif',
   'application/pdf', 'text/plain',
@@ -41,11 +41,6 @@ const ALLOWED_MEDIA_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/webm', 'audio/ogg', 'audio/3gpp'
 ])
-function decodeCanonicalBase64(value) {
-  if (typeof value !== 'string' || !value || value.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return null
-  const decoded = Buffer.from(value, 'base64')
-  return decoded.toString('base64') === value ? decoded : null
-}
 
 function canReviewReports(req, res, next) {
   if (!['super_admin', 'dpr'].includes(req.user.role)) {
@@ -354,13 +349,7 @@ router.post('/attachments/:userId', protect, mediaLimiter, async (req, res) => {
     if (mediaKind === 'voice' && (!mimeType.startsWith('audio/') || !Number.isInteger(durationMs) || durationMs < 1 || durationMs > 300000)) {
       return res.status(400).json({ success: false, error: 'Voice notes must be audio and no longer than five minutes' })
     }
-    const recipientCipher = decodeCanonicalBase64(ciphertext)
-    const recipientNonce = decodeCanonicalBase64(nonce)
-    const senderCipher = decodeCanonicalBase64(senderCiphertext)
-    const senderNonceBytes = decodeCanonicalBase64(senderNonce)
-    if (!recipientCipher || !recipientNonce || !senderCipher || !senderNonceBytes ||
-        recipientNonce.length !== 24 || senderNonceBytes.length !== 24 ||
-        recipientCipher.length !== fileSize + 16 || senderCipher.length !== fileSize + 16) {
+    if (!isValidEncryptedMediaEnvelope({ ciphertext, nonce, senderCiphertext, senderNonce, fileSize })) {
       return res.status(400).json({ success: false, error: 'Invalid encrypted media envelope' })
     }
     const attachment = await MediaAttachment.create({
