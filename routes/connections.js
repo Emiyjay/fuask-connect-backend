@@ -43,7 +43,8 @@ router.get('/discover', async (req, res) => {
     const filter = {
       _id: { $ne: req.user._id },
       accountStatus: 'active',
-      isVerified: true
+      isVerified: true,
+      role: 'student'
     }
     if (q.length >= 2) {
       const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
