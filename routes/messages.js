@@ -334,6 +334,8 @@ router.post('/attachments/:userId', protect, mediaLimiter, async (req, res) => {
     if (!await canMessage(req.user._id, userId)) {
       return res.status(403).json({ success: false, error: 'You can send media only to accepted connections' })
     }
+    const recipient = await User.findOne({ _id: userId, accountStatus: 'active' }).select('_id fcmToken')
+    if (!recipient) return res.status(404).json({ success: false, error: 'Recipient not found' })
     if (!['image', 'file', 'voice'].includes(mediaKind) || !ALLOWED_MEDIA_TYPES.has(mimeType)) {
       return res.status(400).json({ success: false, error: 'Unsupported media type' })
     }
@@ -358,14 +360,23 @@ router.post('/attachments/:userId', protect, mediaLimiter, async (req, res) => {
       fileName: fileName.trim(), mimeType, fileSize, mediaKind,
       durationMs: mediaKind === 'voice' ? durationMs : null
     })
-    const message = await Message.create({
-      senderId: req.user._id, receiverId: userId,
-      ciphertext: 'media-attachment', nonce: 'media-attachment',
-      senderCiphertext: 'media-attachment', senderNonce: 'media-attachment',
-      kind: 'attachment', attachmentId: attachment._id,
-      fileName: attachment.fileName, mimeType, fileSize, mediaKind,
-      durationMs: attachment.durationMs
-    })
+    let message
+    try {
+      message = await Message.create({
+        senderId: req.user._id, receiverId: userId,
+        ciphertext: 'media-attachment', nonce: 'media-attachment',
+        senderCiphertext: 'media-attachment', senderNonce: 'media-attachment',
+        kind: 'attachment', attachmentId: attachment._id,
+        fileName: attachment.fileName, mimeType, fileSize, mediaKind,
+        durationMs: attachment.durationMs
+      })
+    } catch (error) {
+      await MediaAttachment.deleteOne({ _id: attachment._id })
+      throw error
+    }
+    if (recipient.fcmToken) {
+      sendPushNotification(recipient.fcmToken, 'New message', `${req.user.displayName} sent you an attachment`)
+    }
     res.status(201).json({ success: true, data: { message, attachmentId: attachment._id } })
   } catch (error) {
     console.error('Internal operation failed')
