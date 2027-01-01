@@ -4,6 +4,7 @@ const router = express.Router()
 const Group = require('../models/Group')
 const GroupMembership = require('../models/GroupMembership')
 const CourseEnrollment = require('../models/CourseEnrollment')
+const AcademicPeriod = require('../models/AcademicPeriod')
 const User = require('../models/User')
 const { protect } = require('../middleware/auth')
 const { validateCourseEnrollmentCode, courseEnrollmentMembershipRole } = require('../utils/courseEnrollmentPolicy')
@@ -124,9 +125,15 @@ router.post('/course/join', protect, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Course membership must be provisioned through an authorised academic process' })
     }
 
+    const period = await AcademicPeriod.findOne({ key: 'current' })
+    if (!period) {
+      return res.status(503).json({ success: false, error: 'The current academic period has not been configured yet' })
+    }
     const enrollment = await CourseEnrollment.findOne({
       studentId: req.user._id,
       courseCode: cleanedCode,
+      academicSession: period.academicSession,
+      semester: period.semester,
       status: 'verified'
     })
     if (!enrollment) {
