@@ -143,11 +143,19 @@ function uploadMultipleToCloudinary(folder) {
 }
 
 function uploadField(fieldName, folder, options = {}) {
-  return [
+  const middleware = [
     memoryUpload.single(fieldName),
-    (req, res, next) => validateFileContent(req, res, next, options),
-    uploadToCloudinary(folder, options)
+    (req, res, next) => validateFileContent(req, res, next, options)
   ]
+
+  // Multipart fields are populated by Multer. Authorize the parsed resource
+  // before uploading bytes to Cloudinary to avoid unauthorized remote files.
+  if (typeof options.beforeUpload === 'function') {
+    middleware.push(options.beforeUpload)
+  }
+
+  middleware.push(uploadToCloudinary(folder, options))
+  return middleware
 }
 
 function uploadFields(fieldName, folder, maxCount = 5) {
