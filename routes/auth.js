@@ -28,7 +28,8 @@ const { syncStudentGroups, syncStaffGroups } = require('../utils/groupSync')
 const { protect } = require('../middleware/auth')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
 const validateEmail = require('../utils/validateEmail')
-const { deleteUserData, cloudinaryAsset } = require('../utils/deleteUserData')
+const { deleteUserData } = require('../utils/deleteUserData')
+const { cloudinaryAsset } = require('../utils/cloudinaryAsset')
 
 
 
