@@ -30,7 +30,7 @@ const mediaLimiter = rateLimit({
   legacyHeaders: false,
   message: { success: false, error: 'Too many media uploads. Try again later.' }
 })
-const MAX_MEDIA_BYTES = 4 * 1024 * 1024
+const MAX_MEDIA_BYTES = 3 * 1024 * 1024
 const ALLOWED_MEDIA_TYPES = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'image/gif',
   'application/pdf', 'text/plain',
@@ -299,9 +299,9 @@ router.post('/attachments/:userId', protect, mediaLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Unsupported media type' })
     }
     if (!Number.isInteger(fileSize) || fileSize < 1 || fileSize > MAX_MEDIA_BYTES) {
-      return res.status(413).json({ success: false, error: 'Media must be 4 MB or smaller' })
+      return res.status(413).json({ success: false, error: 'Media must be 3 MB or smaller' })
     }
-    if (typeof fileName !== 'string' || !fileName.trim() || fileName.length > 160 || /[\\/\\\\\\u0000-\\u001f]/.test(fileName)) {
+    if (typeof fileName !== 'string' || !fileName.trim() || fileName.length > 160 || !/^[A-Za-z0-9][A-Za-z0-9._ -]{0,159}$/.test(fileName.trim())) {
       return res.status(400).json({ success: false, error: 'Invalid file name' })
     }
     if (mediaKind === 'image' && !mimeType.startsWith('image/')) {
