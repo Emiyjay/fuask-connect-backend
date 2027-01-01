@@ -25,6 +25,21 @@ jobs:
           cache: npm
         uses: actions/setup-node@v4
       - name: Install dependencies
-        run: npm install
+        run: npm ci
+      - name: Generate dependency audit report
+        run: |
+          npm audit --json > npm-audit.json || true
+          node - <<'NODE'
+          const fs = require('node:fs')
+          const report = JSON.parse(fs.readFileSync('npm-audit.json', 'utf8'))
+          console.log('Backend dependency audit:', JSON.stringify(report.metadata?.vulnerabilities || {}))
+          NODE
+      - name: Upload dependency audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-npm-audit
+          path: npm-audit.json
+          if-no-files-found: ignore
       - name: Run tests
         run: npm test
