@@ -140,4 +140,4 @@ async function deleteUserData(userId) {
   }
 }
 
-module.exports = { deleteUserData }
+module.exports = { deleteUserData, cloudinaryAsset }
