@@ -151,16 +151,21 @@ router.get('/requests', async (req, res) => {
 router.post('/requests/:requestId/accept', async (req, res) => {
   try {
     if (!validId(req.params.requestId)) return res.status(400).json({ success: false, error: 'Invalid request ID' })
+    const pending = await Connection.findOne({
+      _id: req.params.requestId,
+      recipientId: req.user._id,
+      status: 'pending'
+    }).select('requesterId recipientId')
+    if (!pending) return res.status(404).json({ success: false, error: 'Pending request not found' })
+    if (await isBlockedEitherWay(pending.requesterId, pending.recipientId)) {
+      return res.status(403).json({ success: false, error: 'Connection is unavailable because one account has blocked the other' })
+    }
     const connection = await Connection.findOneAndUpdate(
       { _id: req.params.requestId, recipientId: req.user._id, status: 'pending' },
       { $set: { status: 'accepted', respondedAt: new Date() } },
       { new: true }
     )
-    if (!connection) return res.status(404).json({ success: false, error: 'Pending request not found' })
-    if (await isBlockedEitherWay(connection.requesterId, connection.recipientId)) {
-      await Connection.updateOne({ _id: connection._id }, { $set: { status: 'removed' } })
-      return res.status(403).json({ success: false, error: 'Connection is unavailable because one account has blocked the other' })
-    }
+    if (!connection) return res.status(409).json({ success: false, error: 'Connection request changed. Refresh and try again.' })
     res.json({ success: true, data: { requestId: connection._id, status: connection.status } })
   } catch {
     res.status(500).json({ success: false, error: 'Failed to accept request' })
@@ -205,7 +210,7 @@ router.get('/', async (req, res) => {
       $or: [{ requesterId: req.user._id }, { recipientId: req.user._id }]
     }).sort({ respondedAt: -1 })
     const otherIds = links.map(item => item.requesterId.toString() === req.user._id.toString() ? item.recipientId : item.requesterId)
-    const users = await User.find({ _id: { $in: otherIds }, accountStatus: 'active', isVerified: true })
+    const users = await User.find({ _id: { $in: otherIds }, accountStatus: 'active', isVerified: true, role: 'student' })
       .select('displayName role department faculty enrollmentYear programDuration')
     const byId = new Map(users.map(user => [user._id.toString(), user]))
     const blocked = otherIds.length ? await Block.find({
