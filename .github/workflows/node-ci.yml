@@ -5,9 +5,11 @@ on:
     branches:
       - main
       - fix/admin-scope-boundary-hardening
+      - feature/connections-and-message-gating-v1
   pull_request:
     branches:
       - main
+      - security/fuask-connect-hardening-2026-12-31
 
 jobs:
   test:
