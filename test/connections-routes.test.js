@@ -8,6 +8,7 @@ const state = {
   user: { _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439011'), role: 'student', isVerified: true },
   pending: null,
   existing: null,
+  statusConnection: null,
   recipient: null,
   created: null,
   discoveredUsers: [],
@@ -46,7 +47,8 @@ const Connection = {
     if (filter?.status === 'accepted' && filter?.$or) return queryResult(state.connectionLinks)
     return queryResult(state.relations)
   },
-  findOne() {
+  findOne(filter) {
+    if (filter?.pairKey) return { select: async () => state.statusConnection }
     return {
       select: async () => state.pending,
       then(resolve, reject) {
@@ -66,6 +68,9 @@ const Connection = {
     }
     if (filter.status?.$in?.includes(state.existing?.status)) {
       return { ...state.existing, ...update.$set }
+    }
+    if (filter.status === 'accepted' && filter.pairKey) {
+      return { _id: state.existing?._id || new mongoose.Types.ObjectId('507f1f77bcf86cd799439026'), ...update.$set }
     }
     return null
   }
@@ -127,6 +132,7 @@ test.beforeEach(() => {
     recipientId: state.user._id
   }
   state.existing = null
+  state.statusConnection = null
   state.recipient = { _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439012') }
   state.created = null
   state.discoveredUsers = []
@@ -446,4 +452,70 @@ test('connection listing excludes peers blocked in either direction', async () =
   assert.equal(response.body.count, 0)
   assert.deepEqual(response.body.data, [])
   assert.equal(state.blockFilter.$or.length, 2)
+})
+
+test('connection status reports sent and received pending requests relative to the current user', async () => {
+  const peerId = new mongoose.Types.ObjectId('507f1f77bcf86cd799439027')
+  state.statusConnection = {
+    requesterId: state.user._id,
+    status: 'pending'
+  }
+  const sent = await request('/connections/status/' + peerId)
+  assert.equal(sent.status, 200)
+  assert.equal(sent.body.data.status, 'sent')
+
+  state.statusConnection = {
+    requesterId: peerId,
+    status: 'pending'
+  }
+  const received = await request('/connections/status/' + peerId)
+  assert.equal(received.status, 200)
+  assert.equal(received.body.data.status, 'received')
+})
+
+test('connection status returns unavailable when either account has blocked the other', async () => {
+  const peerId = new mongoose.Types.ObjectId('507f1f77bcf86cd799439028')
+  state.statusConnection = { requesterId: state.user._id, status: 'accepted' }
+  state.blocked = true
+  const response = await request('/connections/status/' + peerId)
+  assert.equal(response.status, 200)
+  assert.equal(response.body.data.status, 'unavailable')
+})
+
+test('connection status rejects malformed peer IDs before database access', async () => {
+  const response = await request('/connections/status/not-an-object-id')
+  assert.equal(response.status, 400)
+  assert.equal(state.statusConnection, null)
+})
+
+test('connection removal only targets an accepted relationship identified by the symmetric pair key', async () => {
+  const peerId = new mongoose.Types.ObjectId('507f1f77bcf86cd799439029')
+  const response = await request('/connections/' + peerId, { method: 'DELETE' })
+  assert.equal(response.status, 200)
+  assert.equal(response.body.message, 'Connection removed')
+  assert.equal(state.updateFilter.pairKey, access.pairKeyFor(state.user._id, peerId))
+  assert.equal(state.updateFilter.status, 'accepted')
+})
+
+test('connection removal rejects malformed peer IDs without updating', async () => {
+  const response = await request('/connections/not-an-object-id', { method: 'DELETE' })
+  assert.equal(response.status, 400)
+  assert.equal(state.updateCalls, 0)
+})
+
+test('connection removal returns not found when no accepted relationship exists', async () => {
+  const original = Connection.findOneAndUpdate
+  Connection.findOneAndUpdate = async filter => {
+    state.updateCalls += 1
+    state.updateFilter = filter
+    return null
+  }
+  try {
+    const peerId = new mongoose.Types.ObjectId('507f1f77bcf86cd79943902a')
+    const response = await request('/connections/' + peerId, { method: 'DELETE' })
+    assert.equal(response.status, 404)
+    assert.equal(state.updateFilter.status, 'accepted')
+  } finally {
+    Connection.findOneAndUpdate = original
+  }
 })
