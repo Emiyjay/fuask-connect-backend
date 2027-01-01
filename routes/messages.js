@@ -2,6 +2,7 @@ const express = require('express')
 const mongoose = require('mongoose')
 const router = express.Router()
 const rateLimit = require('express-rate-limit')
+const axios = require('axios')
 
 const Message = require('../models/Message')
 const User = require('../models/User')
@@ -284,6 +285,49 @@ router.post('/', protect, messageLimiter, async (req, res) => {
   }
 })
 
+
+
+const gifSearchLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'GIF search limit reached. Try again later.' }
+})
+
+router.get('/gifs/search', protect, gifSearchLimiter, async (req, res) => {
+  try {
+    const query = String(req.query.q || '').trim()
+    if (query.length < 2 || query.length > 80) {
+      return res.status(400).json({ success: false, error: 'Enter a GIF search between 2 and 80 characters' })
+    }
+    if (!process.env.TENOR_API_KEY) {
+      return res.status(503).json({ success: false, error: 'GIF search is not configured yet' })
+    }
+    const response = await axios.get('https://tenor.googleapis.com/v2/search', {
+      params: {
+        q: query,
+        key: process.env.TENOR_API_KEY,
+        client_key: 'fuask-connect',
+        limit: 16,
+        contentfilter: 'high',
+        media_filter: 'gif,tinygif'
+      },
+      timeout: 7000
+    })
+    const data = (response.data?.results || []).map(item => {
+      const formats = item.media_formats || {}
+      const gifUrl = formats.gif?.url || formats.tinygif?.url
+      const previewUrl = formats.tinygif?.url || gifUrl
+      if (!gifUrl || !/^https:\/\/media\.tenor\.com\//i.test(gifUrl)) return null
+      return { id: String(item.id), title: String(item.content_description || 'GIF').slice(0, 80), url: gifUrl, previewUrl }
+    }).filter(Boolean)
+    res.set('Cache-Control', 'private, max-age=60')
+    res.json({ success: true, count: data.length, data })
+  } catch {
+    res.status(502).json({ success: false, error: 'GIF search provider is temporarily unavailable' })
+  }
+})
 
 router.post('/attachments/:userId', protect, mediaLimiter, async (req, res) => {
   try {
