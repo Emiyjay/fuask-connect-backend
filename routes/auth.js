@@ -2,6 +2,8 @@ const express = require('express')
 const crypto = require('crypto')
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
+const mongoose = require('mongoose')
+const cloudinary = require('../config/cloudinary')
 
 const router = express.Router()
 
@@ -15,6 +17,8 @@ const {
 } = require('../middleware/authRateLimiters')
 
 const User = require('../models/User')
+const CloudinaryCleanupOutbox = require('../models/CloudinaryCleanupOutbox')
+const { uploadField } = require('../middleware/upload')
 const validateMatric = require('../utils/validateMatric')
 const { buildMatricNumber } = require('../utils/validateMatric')
 const validatePhone = require('../utils/validatePhone')
@@ -25,6 +29,8 @@ const { protect } = require('../middleware/auth')
 const { getDepartmentByCode, getFacultyByCode } = require('../utils/validateMatric')
 const validateEmail = require('../utils/validateEmail')
 const { deleteUserData } = require('../utils/deleteUserData')
+const { cloudinaryAsset } = require('../utils/cloudinaryAsset')
+
 
 
 function generateOTP() {
@@ -155,6 +161,7 @@ router.post('/register/student', registrationLimiter, async (req, res) => {
       data: {
         id: user._id,
         displayName: user.displayName,
+        profileImageUrl: user.profileImageUrl || null,
         email: user.email,
         matricNumber: user.matricNumber,
         department: user.department,
@@ -266,6 +273,7 @@ router.post('/register/staff', registrationLimiter, async (req, res) => {
       data: {
         id: user._id,
         displayName: user.displayName,
+        profileImageUrl: user.profileImageUrl || null,
         email: user.email,
         role: user.role,
         department: user.department,
@@ -655,6 +663,91 @@ router.delete('/account', protect, async (req, res) => {
       success: false,
       error: 'Account deletion could not be completed. Please contact support before retrying.'
     })
+  }
+})
+
+
+router.patch('/profile-photo', protect, ...uploadField('avatar', 'fuask-connect/profile-photos', { imagesOnly: true }), async (req, res) => {
+  const uploadedAsset = cloudinaryAsset(req.file?.path)
+  const newPublicId = req.file?.cloudinaryPublicId || uploadedAsset?.publicId
+  if (!req.file?.path || !newPublicId) {
+    return res.status(400).json({ success: false, error: 'A valid profile image is required.' })
+  }
+
+  const session = await mongoose.startSession()
+  try {
+    let profileImageUrl = null
+    await session.withTransaction(async () => {
+      const account = await User.findById(req.user._id).session(session)
+      if (!account) {
+        const error = new Error('Account not found')
+        error.statusCode = 404
+        throw error
+      }
+
+      const oldAsset = cloudinaryAsset(account.profileImageUrl)
+      if (oldAsset && oldAsset.publicId !== newPublicId) {
+        const assetKey = oldAsset.resourceType + ':' + oldAsset.publicId
+        await CloudinaryCleanupOutbox.updateOne(
+          { assetKey },
+          {
+            $setOnInsert: {
+              assetKey,
+              publicId: oldAsset.publicId,
+              resourceType: oldAsset.resourceType,
+              status: 'pending',
+              attempts: 0,
+              maxAttempts: 8,
+              nextAttemptAt: new Date()
+            }
+          },
+          { upsert: true, session }
+        )
+      }
+
+      account.profileImageUrl = req.file.path
+      await account.save({ session })
+      profileImageUrl = account.profileImageUrl
+    })
+
+    return res.status(200).json({
+      success: true,
+      message: 'Profile photo updated.',
+      data: { profileImageUrl }
+    })
+  } catch (error) {
+    try {
+      const cleanup = await cloudinary.uploader.destroy(newPublicId, { resource_type: 'image' })
+      if (!['ok', 'not found'].includes(String(cleanup?.result || '').toLowerCase())) {
+        throw new Error('Cloudinary did not confirm cleanup')
+      }
+    } catch {
+      const assetKey = 'image:' + newPublicId
+      try {
+        await CloudinaryCleanupOutbox.updateOne(
+          { assetKey },
+          {
+            $setOnInsert: {
+              assetKey,
+              publicId: newPublicId,
+              resourceType: 'image',
+              status: 'pending',
+              attempts: 0,
+              maxAttempts: 8,
+              nextAttemptAt: new Date()
+            }
+          },
+          { upsert: true }
+        )
+      } catch {
+        console.error('Profile image cleanup could not be queued.')
+      }
+    }
+    if (error.statusCode === 404) return res.status(404).json({ success: false, error: 'Account not found.' })
+    console.error('Profile photo update failed.')
+    return res.status(500).json({ success: false, error: 'Could not update your profile photo.' })
+  } finally {
+    await session.endSession()
   }
 })
 

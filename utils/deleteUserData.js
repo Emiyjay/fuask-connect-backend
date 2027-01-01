@@ -21,32 +21,18 @@ const Report = require('../models/Report')
 const Timetable = require('../models/Timetable')
 const TimetableDocument = require('../models/TimetableDocument')
 
-function cloudinaryAsset(url) {
-  if (typeof url !== 'string') return null
-  try {
-    const parsed = new URL(url)
-    if (!(parsed.hostname === 'cloudinary.com' || parsed.hostname.endsWith('.cloudinary.com'))) return null
-    const match = parsed.pathname.match(/\/(image|raw|video)\/upload\/(.+)$/)
-    if (!match) return null
-    const parts = match[2].split('/')
-    const versionIndex = parts.findIndex(part => /^v\d+$/.test(part))
-    if (versionIndex < 0 || versionIndex === parts.length - 1) return null
-    let publicId = parts.slice(versionIndex + 1).join('/')
-    if (match[1] === 'image') publicId = publicId.replace(/\.[^.]+$/, '')
-    return { publicId, resourceType: match[1] }
-  } catch {
-    return null
-  }
-}
+const { cloudinaryAsset } = require('./cloudinaryAsset')
 
 async function collectUploadedAssetUrls(userId) {
-  const [businesses, lostItems, materials, posts] = await Promise.all([
+  const [user, businesses, lostItems, materials, posts] = await Promise.all([
+    User.findById(userId).select('profileImageUrl').lean(),
     Business.find({ submittedBy: userId }).select('imageUrl').lean(),
     LostFoundItem.find({ reporterId: userId }).select('imageUrl').lean(),
     Material.find({ uploaderId: userId }).select('fileUrl').lean(),
     Post.find({ authorId: userId }).select('media.url').lean()
   ])
   return [
+    user?.profileImageUrl,
     ...businesses.map(item => item.imageUrl),
     ...lostItems.map(item => item.imageUrl),
     ...materials.map(item => item.fileUrl),

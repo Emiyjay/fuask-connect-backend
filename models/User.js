@@ -20,6 +20,7 @@ const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true, select: false },
   displayName: { type: String, required: true, trim: true },
+  profileImageUrl: { type: String, default: null, maxlength: 2048 },
   department: {
     type: String,
     required: function () { return ['student', 'lecturer', 'hod'].includes(this.role) }
