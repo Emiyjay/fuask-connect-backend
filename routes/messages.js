@@ -22,6 +22,30 @@ const messageLimiter = rateLimit({
 const MAX_CIPHERTEXT_LENGTH = 10000
 const MAX_NONCE_LENGTH = 1000
 
+const MediaAttachment = require('../models/MediaAttachment')
+const mediaLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 12,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many media uploads. Try again later.' }
+})
+const MAX_MEDIA_BYTES = 4 * 1024 * 1024
+const ALLOWED_MEDIA_TYPES = new Set([
+  'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+  'application/pdf', 'text/plain',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/webm', 'audio/ogg'
+])
+function decodeCanonicalBase64(value) {
+  if (typeof value !== 'string' || !value || value.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return null
+  const decoded = Buffer.from(value, 'base64')
+  return decoded.toString('base64') === value ? decoded : null
+}
+
 function canReviewReports(req, res, next) {
   if (!['super_admin', 'dpr'].includes(req.user.role)) {
     return res.status(403).json({ success: false, error: 'Not authorized to review reports' })
@@ -257,6 +281,92 @@ router.post('/', protect, messageLimiter, async (req, res) => {
       success: false,
       error: 'Failed to send message'
     })
+  }
+})
+
+
+router.post('/attachments/:userId', protect, mediaLimiter, async (req, res) => {
+  try {
+    const { userId } = req.params
+    const { ciphertext, nonce, senderCiphertext, senderNonce, fileName, mimeType, fileSize, mediaKind, durationMs } = req.body || {}
+    if (!isValidObjectId(userId) || userId === req.user._id.toString()) {
+      return res.status(400).json({ success: false, error: 'A valid recipient is required' })
+    }
+    if (!await canMessage(req.user._id, userId)) {
+      return res.status(403).json({ success: false, error: 'You can send media only to accepted connections' })
+    }
+    if (!['image', 'file', 'voice'].includes(mediaKind) || !ALLOWED_MEDIA_TYPES.has(mimeType)) {
+      return res.status(400).json({ success: false, error: 'Unsupported media type' })
+    }
+    if (!Number.isInteger(fileSize) || fileSize < 1 || fileSize > MAX_MEDIA_BYTES) {
+      return res.status(413).json({ success: false, error: 'Media must be 4 MB or smaller' })
+    }
+    if (typeof fileName !== 'string' || !fileName.trim() || fileName.length > 160 || /[\\/\\\\\\u0000-\\u001f]/.test(fileName)) {
+      return res.status(400).json({ success: false, error: 'Invalid file name' })
+    }
+    if (mediaKind === 'image' && !mimeType.startsWith('image/')) {
+      return res.status(400).json({ success: false, error: 'Image attachments require an image file' })
+    }
+    if (mediaKind === 'voice' && (!mimeType.startsWith('audio/') || !Number.isInteger(durationMs) || durationMs < 1 || durationMs > 300000)) {
+      return res.status(400).json({ success: false, error: 'Voice notes must be audio and no longer than five minutes' })
+    }
+    const recipientCipher = decodeCanonicalBase64(ciphertext)
+    const recipientNonce = decodeCanonicalBase64(nonce)
+    const senderCipher = decodeCanonicalBase64(senderCiphertext)
+    const senderNonceBytes = decodeCanonicalBase64(senderNonce)
+    if (!recipientCipher || !recipientNonce || !senderCipher || !senderNonceBytes ||
+        recipientNonce.length !== 24 || senderNonceBytes.length !== 24 ||
+        recipientCipher.length !== fileSize + 16 || senderCipher.length !== fileSize + 16) {
+      return res.status(400).json({ success: false, error: 'Invalid encrypted media envelope' })
+    }
+    const attachment = await MediaAttachment.create({
+      senderId: req.user._id, receiverId: userId,
+      ciphertext, nonce, senderCiphertext, senderNonce,
+      fileName: fileName.trim(), mimeType, fileSize, mediaKind,
+      durationMs: mediaKind === 'voice' ? durationMs : null
+    })
+    const message = await Message.create({
+      senderId: req.user._id, receiverId: userId,
+      ciphertext: 'media-attachment', nonce: 'media-attachment',
+      senderCiphertext: 'media-attachment', senderNonce: 'media-attachment',
+      kind: 'attachment', attachmentId: attachment._id,
+      fileName: attachment.fileName, mimeType, fileSize, mediaKind,
+      durationMs: attachment.durationMs
+    })
+    res.status(201).json({ success: true, data: { message, attachmentId: attachment._id } })
+  } catch (error) {
+    console.error('Internal operation failed')
+    res.status(500).json({ success: false, error: 'Failed to send encrypted media' })
+  }
+})
+
+router.get('/attachments/:attachmentId', protect, async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.attachmentId)) {
+      return res.status(400).json({ success: false, error: 'Invalid attachment ID' })
+    }
+    const attachment = await MediaAttachment.findById(req.params.attachmentId)
+      .select('+ciphertext +nonce +senderCiphertext +senderNonce')
+    if (!attachment) return res.status(404).json({ success: false, error: 'Attachment not found' })
+    const currentId = req.user._id.toString()
+    const senderId = attachment.senderId.toString()
+    const receiverId = attachment.receiverId.toString()
+    if (currentId !== senderId && currentId !== receiverId) {
+      return res.status(403).json({ success: false, error: 'You cannot access this attachment' })
+    }
+    if (!await canMessage(attachment.senderId, attachment.receiverId)) {
+      return res.status(403).json({ success: false, error: 'This connection is no longer available' })
+    }
+    res.set('Cache-Control', 'private, no-store')
+    res.json({ success: true, data: {
+      ciphertext: currentId === senderId ? attachment.senderCiphertext : attachment.ciphertext,
+      nonce: currentId === senderId ? attachment.senderNonce : attachment.nonce,
+      fileName: attachment.fileName, mimeType: attachment.mimeType,
+      fileSize: attachment.fileSize, mediaKind: attachment.mediaKind,
+      durationMs: attachment.durationMs
+    } })
+  } catch {
+    res.status(500).json({ success: false, error: 'Failed to retrieve encrypted media' })
   }
 })
 
