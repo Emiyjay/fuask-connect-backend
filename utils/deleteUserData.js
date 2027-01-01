@@ -1,5 +1,4 @@
 const mongoose = require('mongoose')
-const cloudinary = require('../config/cloudinary')
 
 const User = require('../models/User')
 const Announcement = require('../models/Announcement')
@@ -16,6 +15,7 @@ const Material = require('../models/Material')
 const Message = require('../models/Message')
 const Notification = require('../models/Notification')
 const NotificationOutbox = require('../models/NotificationOutbox')
+const CloudinaryCleanupOutbox = require('../models/CloudinaryCleanupOutbox')
 const Post = require('../models/Post')
 const Report = require('../models/Report')
 const Timetable = require('../models/Timetable')
@@ -57,11 +57,42 @@ async function collectUploadedAssetUrls(userId) {
 async function deleteUserData(userId) {
   const id = new mongoose.Types.ObjectId(userId)
   const uploadedUrls = await collectUploadedAssetUrls(id)
-  const postIds = await Post.find({ authorId: id }).distinct('_id')
+  const assets = [...new Map(
+    uploadedUrls
+      .map(cloudinaryAsset)
+      .filter(Boolean)
+      .map(asset => [asset.resourceType + ':' + asset.publicId, asset])
+  ).values()]
+  const unresolvedAssetUrls = uploadedUrls.filter(url => !cloudinaryAsset(url)).length
   const session = await mongoose.startSession()
 
   try {
     await session.withTransaction(async () => {
+      // Persist cleanup work in the same transaction as account deletion. A crash
+      // after commit cannot lose the Cloudinary asset identifiers.
+      if (assets.length) {
+        await CloudinaryCleanupOutbox.bulkWrite(
+          assets.map(asset => ({
+            updateOne: {
+              filter: { assetKey: asset.resourceType + ':' + asset.publicId },
+              update: {
+                $setOnInsert: {
+                  assetKey: asset.resourceType + ':' + asset.publicId,
+                  publicId: asset.publicId,
+                  resourceType: asset.resourceType,
+                  status: 'pending',
+                  attempts: 0,
+                  maxAttempts: 8,
+                  nextAttemptAt: new Date()
+                }
+              },
+              upsert: true
+            }
+          })),
+          { session }
+        )
+      }
+      const postIds = await Post.find({ authorId: id }).distinct('_id').session(session)
       await Comment.deleteMany({ $or: [{ authorId: id }, { postId: { $in: postIds } }] }).session(session)
       await Post.deleteMany({ authorId: id }).session(session)
       // Remove the deleted account from reactions on posts owned by other users.
@@ -99,19 +130,12 @@ async function deleteUserData(userId) {
     await session.endSession()
   }
 
-  const unresolvedAssetUrls = uploadedUrls.filter(url => !cloudinaryAsset(url)).length
-  const assets = [...new Map(
-    uploadedUrls
-      .map(cloudinaryAsset)
-      .filter(Boolean)
-      .map(asset => [asset.resourceType + ':' + asset.publicId, asset])
-  ).values()]
-  const cleanupResults = await Promise.allSettled(assets.map(asset =>
-    cloudinary.uploader.destroy(asset.publicId, { resource_type: asset.resourceType })
-  ))
-  const failedAssetCleanup = cleanupResults.filter(result => result.status === 'rejected').length
-
-  return { deleted: true, uploadedAssetsFound: assets.length, failedAssetCleanup, unresolvedAssetUrls }
+  return {
+    deleted: true,
+    uploadedAssetsFound: assets.length,
+    queuedAssetCleanup: assets.length,
+    unresolvedAssetUrls
+  }
 }
 
 module.exports = { deleteUserData }
