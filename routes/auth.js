@@ -715,9 +715,31 @@ router.patch('/profile-photo', protect, ...uploadField('avatar', 'fuask-connect/
     })
   } catch (error) {
     try {
-      await cloudinary.uploader.destroy(newPublicId, { resource_type: 'image' })
+      const cleanup = await cloudinary.uploader.destroy(newPublicId, { resource_type: 'image' })
+      if (!['ok', 'not found'].includes(String(cleanup?.result || '').toLowerCase())) {
+        throw new Error('Cloudinary did not confirm cleanup')
+      }
     } catch {
-      console.error('Failed to clean up an uncommitted profile image upload.')
+      const assetKey = 'image:' + newPublicId
+      try {
+        await CloudinaryCleanupOutbox.updateOne(
+          { assetKey },
+          {
+            $setOnInsert: {
+              assetKey,
+              publicId: newPublicId,
+              resourceType: 'image',
+              status: 'pending',
+              attempts: 0,
+              maxAttempts: 8,
+              nextAttemptAt: new Date()
+            }
+          },
+          { upsert: true }
+        )
+      } catch {
+        console.error('Profile image cleanup could not be queued.')
+      }
     }
     if (error.statusCode === 404) return res.status(404).json({ success: false, error: 'Account not found.' })
     console.error('Profile photo update failed.')
