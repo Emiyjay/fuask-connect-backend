@@ -165,6 +165,53 @@ router.post('/enrollments', async (req, res) => {
   }
 })
 
+// Explicitly provision course-group staff administrators; joining a course never grants this role.
+router.put('/courses/:courseCode/staff/:userId', async (req, res) => {
+  try {
+    const code = typeof req.params.courseCode === 'string' ? req.params.courseCode.trim().toUpperCase() : ''
+    if (!/^[A-Z0-9][A-Z0-9-]{2,31}$/.test(code) || !mongoose.isValidObjectId(req.params.userId)) {
+      return res.status(400).json({ success: false, error: 'Valid course code and staff user ID are required' })
+    }
+    const [course, staff] = await Promise.all([
+      Course.findOne({ courseCode: code, isActive: true }),
+      User.findById(req.params.userId)
+    ])
+    if (!course) return res.status(404).json({ success: false, error: 'Active course was not found' })
+    if (!staff || !['lecturer', 'hod', 'dean'].includes(staff.role)) {
+      return res.status(404).json({ success: false, error: 'Eligible staff account was not found' })
+    }
+    const scopeMatches =
+      (staff.role === 'dean' && staff.facultyCode === course.facultyCode) ||
+      (['lecturer', 'hod'].includes(staff.role) && staff.deptCode === course.deptCode && staff.facultyCode === course.facultyCode)
+    if (!scopeMatches) {
+      return res.status(403).json({ success: false, error: 'Staff academic scope does not match this course' })
+    }
+
+    let group = await Group.findOne({ type: 'course', courseCode: code })
+    if (!group) {
+      group = await Group.create({
+        type: 'course', name: `${code} - Course Group`,
+        courseCode: code, deptCode: course.deptCode, facultyCode: course.facultyCode,
+        isPublic: false, createdBy: req.user._id
+      })
+    }
+    await GroupMembership.findOneAndUpdate(
+      { groupId: group._id, userId: staff._id },
+      { $set: { role: 'admin' } },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    )
+    await recordAudit({
+      actor: req.user._id, action: 'academic.course.staff_admin.provisioned',
+      targetType: 'GroupMembership', targetId: group._id,
+      metadata: { courseCode: code, staffUserId: staff._id.toString(), staffRole: staff.role }
+    })
+    return res.json({ success: true, message: 'Course staff administrator provisioned', data: { courseCode: code, staffUserId: staff._id, groupId: group._id } })
+  } catch (error) {
+    console.error('Course staff provisioning failed')
+    return res.status(500).json({ success: false, error: 'Failed to provision course staff administrator' })
+  }
+})
+
 router.get('/enrollments', async (req, res) => {
   try {
     const filter = {}
