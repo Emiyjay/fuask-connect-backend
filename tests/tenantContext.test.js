@@ -21,7 +21,7 @@ function request({ user = { _id: '507f1f77bcf86cd799439011' }, header = null } =
 function models({ memberships = [], institution = { _id: '507f1f77bcf86cd799439012', status: 'active' } } = {}) {
   return {
     MembershipModel: {
-      async findOne(query) {
+      findOne(query) {
         return {
           lean: async () => memberships.find(item =>
             String(item.institutionId) === String(query.institutionId) &&
@@ -35,7 +35,7 @@ function models({ memberships = [], institution = { _id: '507f1f77bcf86cd7994390
       }
     },
     InstitutionModel: {
-      async findOne(query) {
+      findOne(query) {
         return {
           lean: async () => institution && String(institution._id) === String(query._id) && institution.status === query.status
             ? institution
