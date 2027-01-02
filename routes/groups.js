@@ -3,6 +3,8 @@ const router = express.Router()
 
 const Group = require('../models/Group')
 const GroupMembership = require('../models/GroupMembership')
+const CourseEnrollment = require('../models/CourseEnrollment')
+const AcademicPeriod = require('../models/AcademicPeriod')
 const User = require('../models/User')
 const { protect } = require('../middleware/auth')
 const {
@@ -114,34 +116,42 @@ router.post('/', protect, async (req, res) => {
 router.post('/course/join', protect, async (req, res) => {
   try {
     const { courseCode } = req.body
-    if (!courseCode || courseCode.trim().length < 3) {
+    const cleanedCode = typeof courseCode === 'string' ? courseCode.trim().toUpperCase() : ''
+    if (!/^[A-Z0-9][A-Z0-9-]{2,31}$/.test(cleanedCode)) {
       return res.status(400).json({ success: false, error: 'A valid course code is required' })
     }
-
-    const cleanedCode = courseCode.trim().toUpperCase()
-
-    let group = await Group.findOne({ type: 'course', courseCode: cleanedCode })
-    if (!group) {
-      group = await Group.create({
-        type: 'course',
-        name: `${cleanedCode} � Course Group`,
-        courseCode: cleanedCode,
-        isPublic: true
-      })
+    if (req.user.role !== 'student') {
+      return res.status(403).json({ success: false, error: 'Course membership must be provisioned through an authorised academic process' })
     }
 
+    const period = await AcademicPeriod.findOne({ key: 'current' })
+    if (!period) {
+      return res.status(503).json({ success: false, error: 'The current academic period has not been configured yet' })
+    }
+    const enrollment = await CourseEnrollment.findOne({
+      studentId: req.user._id,
+      courseCode: cleanedCode,
+      academicSession: period.academicSession,
+      semester: period.semester,
+      status: 'verified'
+    })
+    if (!enrollment) {
+      return res.status(403).json({ success: false, error: 'Verified course registration is required before joining this course group' })
+    }
+
+    const group = await Group.findOne({ type: 'course', courseCode: cleanedCode })
+    if (!group) {
+      return res.status(409).json({ success: false, error: 'The course group has not been provisioned by an academic administrator yet' })
+    }
     const existing = await GroupMembership.findOne({ groupId: group._id, userId: req.user._id })
     if (existing) {
-      return res.status(400).json({ success: false, error: 'You are already a member of this course group' })
+      return res.status(200).json({ success: true, message: 'You are already a member of this course group', data: group })
     }
-
-    const role = ['lecturer', 'hod', 'dean'].includes(req.user.role) ? 'admin' : 'member'
-    await GroupMembership.create({ groupId: group._id, userId: req.user._id, role })
-
-    res.status(200).json({ success: true, message: `You joined ${group.name}`, data: group })
+    await GroupMembership.create({ groupId: group._id, userId: req.user._id, role: 'member' })
+    return res.status(200).json({ success: true, message: `Verified registration confirmed. You joined ${group.name}`, data: group })
   } catch (error) {
-    console.error('Internal operation failed')
-    res.status(500).json({ success: false, error: 'Failed to join course group' })
+    console.error('Course group enrolment failed')
+    return res.status(500).json({ success: false, error: 'Failed to join course group' })
   }
 })
 

@@ -61,6 +61,7 @@ app.use(globalLimiter)
 
 app.use('/api/auth', require('./routes/auth'))
 app.use('/api/admin', require('./routes/admin'))
+app.use('/api/academic-registration', require('./routes/academic-registration'))
 app.use('/api/announcements', require('./routes/announcements'))
 app.use('/api/notifications', require('./routes/notifications'))
 app.use('/api/groups', require('./routes/groups'))
