@@ -18,29 +18,30 @@ function request({ user = { _id: '507f1f77bcf86cd799439011' }, header = null } =
   }
 }
 
+function query(value) {
+  return { lean: async () => value }
+}
+
 function models({ memberships = [], institution = { _id: '507f1f77bcf86cd799439012', status: 'active' } } = {}) {
   return {
     MembershipModel: {
-      findOne(query) {
-        return {
-          lean: async () => memberships.find(item =>
-            String(item.institutionId) === String(query.institutionId) &&
-            String(item.userId) === String(query.userId) &&
-            item.status === query.status
-          ) || null
-        }
+      findOne(criteria) {
+        return query(memberships.find(item =>
+          String(item.institutionId) === String(criteria.institutionId) &&
+          String(item.userId) === String(criteria.userId) &&
+          item.status === criteria.status
+        ) || null)
       },
-      async find(query) {
-        return memberships.filter(item => String(item.userId) === String(query.userId) && item.status === query.status)
+      find(criteria) {
+        return query(memberships.filter(item =>
+          String(item.userId) === String(criteria.userId) && item.status === criteria.status
+        ))
       }
     },
     InstitutionModel: {
-      findOne(query) {
-        return {
-          lean: async () => institution && String(institution._id) === String(query._id) && institution.status === query.status
-            ? institution
-            : null
-        }
+      findOne(criteria) {
+        return query(institution && String(institution._id) === String(criteria._id) &&
+          institution.status === criteria.status ? institution : null)
       }
     }
   }
@@ -51,6 +52,13 @@ test('rejects requests without an authenticated user', async () => {
   const res = response()
   await middleware(request({ user: null }), res, () => assert.fail('next must not run'))
   assert.equal(res.statusCode, 401)
+})
+
+test('rejects malformed institution selectors', async () => {
+  const middleware = createTenantContext(models())
+  const res = response()
+  await middleware(request({ header: 'not-an-object-id' }), res, () => assert.fail('next must not run'))
+  assert.equal(res.statusCode, 400)
 })
 
 test('rejects an institution selector without active membership', async () => {
@@ -76,6 +84,24 @@ test('resolves a single active membership and attaches tenant context', async ()
   assert.equal(called, true)
   assert.equal(req.tenant.name, 'FUASK')
   assert.equal(req.membership.role, 'student')
+})
+
+test('resolves the explicitly selected active institution', async () => {
+  const membership = {
+    institutionId: '507f1f77bcf86cd799439012',
+    userId: '507f1f77bcf86cd799439011',
+    role: 'lecturer',
+    status: 'active'
+  }
+  const institution = { _id: membership.institutionId, status: 'active', name: 'FUASK' }
+  const middleware = createTenantContext(models({ memberships: [membership], institution }))
+  const req = request({ header: membership.institutionId })
+  const res = response()
+  let called = false
+  await middleware(req, res, () => { called = true })
+  assert.equal(called, true)
+  assert.equal(req.tenant.name, 'FUASK')
+  assert.equal(req.membership.role, 'lecturer')
 })
 
 test('requires selection when a user has multiple active memberships', async () => {
