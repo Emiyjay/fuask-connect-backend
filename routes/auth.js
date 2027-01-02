@@ -783,6 +783,7 @@ router.get('/me', protect, async (req, res) => {
       data: {
         id: user._id,
         displayName: user.displayName,
+        profileImageUrl: user.profileImageUrl || null,
         email: user.email,
         phoneNumber: user.phoneNumber || null,
         matricNumber: user.matricNumber || null,
