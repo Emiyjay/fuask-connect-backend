@@ -1,4 +1,5 @@
 const express = require('express')
+const { buildCurrentUserProfile } = require('../utils/currentUserProfile')
 const crypto = require('crypto')
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
@@ -780,27 +781,7 @@ router.get('/me', protect, async (req, res) => {
     const user = req.user
     res.status(200).json({
       success: true,
-      data: {
-        id: user._id,
-        displayName: user.displayName,
-        profileImageUrl: user.profileImageUrl || null,
-        email: user.email,
-        phoneNumber: user.phoneNumber || null,
-        matricNumber: user.matricNumber || null,
-        department: user.department || null,
-        faculty: user.faculty || null,
-        facultyCode: user.facultyCode || null,
-        deptCode: user.deptCode || null,
-        enrollmentYear: user.enrollmentYear || null,
-        programDuration: user.programDuration || null,
-        admissionType: user.admissionType || null,
-        role: user.role,
-        accountStatus: user.accountStatus,
-        isVerified: user.isVerified,
-        level: user.level,
-        isGraduated: user.isGraduated,
-        createdAt: user.createdAt
-      }
+      data: buildCurrentUserProfile(user)
     })
   } catch (error) {
     console.error('Internal operation failed')
