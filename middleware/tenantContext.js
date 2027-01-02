@@ -15,13 +15,13 @@ function createTenantContext({ InstitutionModel = Institution, MembershipModel =
       }
 
       const requestedId = req.get('X-Institution-ID')
-      let memberships
+      let membership
 
       if (requestedId) {
         if (!mongoose.isValidObjectId(requestedId)) {
           return res.status(400).json({ success: false, error: 'Invalid institution selector' })
         }
-        const membership = await MembershipModel.findOne({
+        membership = await MembershipModel.findOne({
           institutionId: requestedId,
           userId: req.user._id,
           status: 'active'
@@ -29,28 +29,38 @@ function createTenantContext({ InstitutionModel = Institution, MembershipModel =
         if (!membership) {
           return res.status(403).json({ success: false, error: 'No active membership for this institution' })
         }
-        memberships = [membership]
       } else {
-        memberships = await MembershipModel.find({
+        const memberships = await MembershipModel.find({
           userId: req.user._id,
           status: 'active'
         }).lean()
         if (!memberships.length) {
           return res.status(403).json({ success: false, error: 'No active institution membership' })
         }
-        if (memberships.length > 1) {
+
+        // Only active institutions are eligible for automatic resolution or selection.
+        const activeInstitutions = await InstitutionModel.find({
+          _id: { $in: memberships.map(item => item.institutionId) },
+          status: 'active'
+        }).select('_id').lean()
+        const activeIds = new Set(activeInstitutions.map(item => String(item._id)))
+        const eligibleMemberships = memberships.filter(item => activeIds.has(String(item.institutionId)))
+
+        if (!eligibleMemberships.length) {
+          return res.status(403).json({ success: false, error: 'No active institution membership' })
+        }
+        if (eligibleMemberships.length > 1) {
           return res.status(409).json({
             success: false,
             error: 'Select an institution before continuing',
-            institutions: memberships.map(item => ({
+            institutions: eligibleMemberships.map(item => ({
               institutionId: String(item.institutionId),
               role: item.role
             }))
           })
         }
+        membership = eligibleMemberships[0]
       }
-
-      const membership = memberships[0]
       const institution = await InstitutionModel.findOne({
         _id: membership.institutionId,
         status: 'active'
