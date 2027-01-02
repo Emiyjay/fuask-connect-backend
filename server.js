@@ -43,7 +43,8 @@ app.use(cors({
     return callback(new Error('Origin is not allowed'))
   },
   methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  // Institution selection is a selector only; tenant middleware still verifies membership.
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Institution-ID'],
   credentials: false
 }))
 
