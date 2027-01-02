@@ -40,8 +40,19 @@ function models({ memberships = [], institution = { _id: '507f1f77bcf86cd7994390
     },
     InstitutionModel: {
       findOne(criteria) {
-        return query(institution && String(institution._id) === String(criteria._id) &&
-          institution.status === criteria.status ? institution : null)
+        const items = Array.isArray(institution) ? institution : (institution ? [institution] : [])
+        return query(items.find(item => String(item._id) === String(criteria._id) &&
+          item.status === criteria.status) || null)
+      },
+      find(criteria) {
+        const items = Array.isArray(institution) ? institution : (institution ? [institution] : [])
+        const ids = criteria._id.$in.map(String)
+        return {
+          select() {
+            return query(items.filter(item => ids.includes(String(item._id)) &&
+              item.status === criteria.status))
+          }
+        }
       }
     }
   }
@@ -111,11 +122,30 @@ test('requires selection when a user has multiple active memberships', async () 
     role: 'student',
     status: 'active'
   }))
-  const middleware = createTenantContext(models({ memberships }))
+  const institutions = memberships.map(item => ({ _id: item.institutionId, status: 'active' }))
+  const middleware = createTenantContext(models({ memberships, institution: institutions }))
   const res = response()
   await middleware(request(), res, () => assert.fail('next must not run'))
   assert.equal(res.statusCode, 409)
   assert.equal(res.body.institutions.length, 2)
+})
+
+test('filters inactive institutions before returning institution choices', async () => {
+  const memberships = ['507f1f77bcf86cd799439012', '507f1f77bcf86cd799439013'].map(institutionId => ({
+    institutionId,
+    userId: '507f1f77bcf86cd799439011',
+    role: 'student',
+    status: 'active'
+  }))
+  const institutions = [{ _id: memberships[0].institutionId, status: 'active', name: 'FUASK' }]
+  const middleware = createTenantContext(models({ memberships, institution: institutions }))
+  const req = request()
+  const res = response()
+  let called = false
+  await middleware(req, res, () => { called = true })
+  assert.equal(called, true)
+  assert.equal(req.tenant.name, 'FUASK')
+  assert.equal(req.membership.institutionId, memberships[0].institutionId)
 })
 
 test('rejects inactive institutions', async () => {
